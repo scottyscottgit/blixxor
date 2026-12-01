@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Application mobile de suivi de chantier et comptes-rendus",
     start_url: "/",
     display: "standalone",
-    background_color: "#0f172a",
-    theme_color: "#2563eb",
+    background_color: "#09090b",
+    theme_color: "#09090b",
     orientation: "portrait",
     icons: [
       {

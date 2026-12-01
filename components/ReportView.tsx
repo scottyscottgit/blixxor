@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { ArrowLeft, Printer, Building2, ShieldCheck, CheckSquare, Square, FileText } from 'lucide-react';
 
 interface Task {
   description: string;
@@ -42,28 +43,44 @@ interface Project {
   id: string;
   name: string;
   address: string;
-  status: string;
-  created_at: string;
+  status?: string;
+  created_at?: string;
 }
 
 interface Note {
   id: string;
-  transcription: string;
+  transcription?: string;
   created_at: string;
   media_url?: string;
+  type?: string;
 }
 
 interface CompanySettings {
-  company_name: string;
-  artisan_name?: string;
+  id?: string;
+  company_name?: string;
+  contact_name?: string;
   phone?: string;
   email?: string;
   address?: string;
+  postal_code?: string;
+  city?: string;
   siret?: string;
-  tva_number?: string;
-  rge_mention?: string;
-  decennale_info?: string;
+  vat_number?: string;
+  insurance_name?: string;
+  insurance_policy?: string;
+  insurance_coverage?: string;
+  footer_notes?: string;
+  primary_color?: string;
+  show_blixxor_badge?: boolean;
   logo_url?: string;
+}
+
+interface ReportViewProps {
+  project: Project;
+  notes: Note[];
+  analysis: AnalysisData | null;
+  company: CompanySettings | null;
+  initialDocType?: 'internal' | 'visit' | 'quote';
 }
 
 export default function ReportView({
@@ -71,33 +88,42 @@ export default function ReportView({
   notes,
   analysis,
   company,
-}: {
-  project: Project;
-  notes: Note[];
-  analysis: AnalysisData | null;
-  company: CompanySettings | null;
-}) {
+  initialDocType = 'internal',
+}: ReportViewProps) {
   const searchParams = useSearchParams();
-  const initialType = (searchParams.get('type') as 'internal' | 'visit' | 'quote') || 'internal';
-  const [docType, setDocType] = useState<'internal' | 'visit' | 'quote'>(initialType);
+  const paramType = searchParams.get('type') as 'internal' | 'visit' | 'quote' | null;
+  const [docType, setDocType] = useState<'internal' | 'visit' | 'quote'>(paramType || initialDocType);
 
+  const primaryColor = company?.primary_color || '#2563eb';
   const currency = analysis?.currency || '€';
   const tax1 = analysis?.tax1 || { name: 'TVA', rate: analysis?.vat_rate ?? 10 };
   const tax2 = analysis?.tax2 || null;
 
   // Calculs financiers
+  // Helper pour éviter tout "NaN" si une quantité est un texte ou indéfinie
+  const parseNum = (v: unknown): number => {
+    if (typeof v === 'number' && !isNaN(v)) return v;
+    if (typeof v === 'string') {
+      const cleaned = parseFloat(v.replace(',', '.'));
+      return isNaN(cleaned) ? 0 : cleaned;
+    }
+    return 0;
+  };
+
+  // Calculs financiers sécurisés
   const totalHT = (analysis?.lots || []).reduce((sum, lot) => {
-    return sum + (lot.tasks || []).reduce((tSum, t) => {
-      const q = typeof t.quantity === 'number' ? t.quantity : 0;
-      const p = typeof t.unit_price === 'number' ? t.unit_price : 0;
-      return tSum + (q * p);
-    }, 0);
+    return (
+      sum +
+      (lot.tasks || []).reduce((tSum, t) => {
+        return tSum + parseNum(t.quantity) * parseNum(t.unit_price);
+      }, 0)
+    );
   }, 0);
 
   const tax1Amount = (totalHT * (tax1?.rate || 0)) / 100;
   const tax2Amount = tax2 ? (totalHT * tax2.rate) / 100 : 0;
   const totalTTC = totalHT + tax1Amount + tax2Amount;
-  const deposit30 = totalTTC * 0.30;
+  const deposit30 = totalTTC * 0.3;
 
   // Filtrage Check-list
   const rawMissing = analysis?.missing_info || [];
@@ -106,23 +132,27 @@ export default function ReportView({
   );
   const pendingMissing = normalizedMissing.filter((i) => !i.checked);
 
+  // Notes vocales avec transcription
+  const voiceNotes = (notes || []).filter((n) => Boolean(n.transcription));
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-4xl mx-auto p-3 sm:p-6 pb-24">
       {/* Barre d'outils haut (masquée à l'impression) */}
-      <div className="print:hidden flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+      <div className="print:hidden flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
         <Link
           href={`/projects/${project.id}`}
-          className="text-xs font-bold text-slate-500 hover:text-slate-900 transition flex items-center gap-1 uppercase tracking-wider"
+          className="text-xs font-bold text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 uppercase tracking-wider"
         >
-          ← Retour au chantier
+          <ArrowLeft className="w-4 h-4" />
+          <span>Retour au chantier</span>
         </Link>
 
         {/* Sélecteur de Document : 1. Fiche Interne, 2. Rapport Visite, 3. Devis */}
-        <div className="flex bg-slate-100 p-1 rounded-xl gap-1 text-xs font-bold w-full sm:w-auto">
+        <div className="flex bg-slate-100 p-1 rounded-xl gap-1 text-xs font-bold">
           <button
             type="button"
             onClick={() => setDocType('internal')}
-            className={`flex-1 sm:flex-none px-3 py-2 rounded-lg transition ${
+            className={`flex-1 sm:flex-none px-3.5 py-2 rounded-lg transition ${
               docType === 'internal'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -133,7 +163,7 @@ export default function ReportView({
           <button
             type="button"
             onClick={() => setDocType('visit')}
-            className={`flex-1 sm:flex-none px-3 py-2 rounded-lg transition ${
+            className={`flex-1 sm:flex-none px-3.5 py-2 rounded-lg transition ${
               docType === 'visit'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -144,7 +174,7 @@ export default function ReportView({
           <button
             type="button"
             onClick={() => setDocType('quote')}
-            className={`flex-1 sm:flex-none px-3 py-2 rounded-lg transition ${
+            className={`flex-1 sm:flex-none px-3.5 py-2 rounded-lg transition ${
               docType === 'quote'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -158,35 +188,61 @@ export default function ReportView({
         <button
           type="button"
           onClick={() => window.print()}
-          className="w-full sm:w-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center justify-center gap-2"
+          className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center justify-center gap-2"
         >
-          <span>🖨️</span> Imprimer en PDF
+          <Printer className="w-4 h-4" />
+          <span>Imprimer en PDF</span>
         </button>
       </div>
 
       {/* FEUILLE DU DOCUMENT (Page A4) */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-12 shadow-sm text-slate-800 print:border-none print:shadow-none print:p-0 print:m-0">
+      <div 
+  className="bg-white rounded-2xl border border-slate-200 border-t-4 p-6 sm:p-10 shadow-sm text-slate-800 print:border-none print:shadow-none print:p-0 print:m-0"
+  style={{ borderTopColor: primaryColor }}
+>
         
-        {/* EN-TÊTE PROFESSIONNEL */}
-        <div className="flex flex-col sm:flex-row justify-between items-start gap-6 border-b border-slate-200 pb-8">
-          <div>
-            <h2 className="text-xl font-black text-slate-900 tracking-tight">
-              {company?.company_name || 'ENTREPRISE ARTISAN'}
-            </h2>
-            {company?.artisan_name && (
-              <p className="text-xs text-slate-600 font-medium">{company.artisan_name}</p>
+        {/* EN-TÊTE PROFESSIONNEL AVEC LOGO & MENTIONS DE L'ENTREPRISE */}
+        <div className="flex flex-col sm:flex-row justify-between items-start gap-6 border-b border-slate-200 pb-6">
+          <div className="flex items-start gap-4">
+            {company?.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={company.logo_url}
+                alt={company.company_name || 'Logo Entreprise'}
+                className="w-16 h-16 sm:w-20 sm:h-20 object-contain rounded-xl border border-slate-100 p-1 bg-white shrink-0"
+              />
+            ) : (
+              <div
+                className="w-14 h-14 rounded-xl border flex items-center justify-center bg-slate-50 shrink-0"
+                style={{ borderColor: primaryColor }}
+              >
+                <Building2 className="w-7 h-7 text-slate-400" />
+              </div>
             )}
-            {company?.address && <p className="text-xs text-slate-500">{company.address}</p>}
-            <div className="text-xs text-slate-500 mt-1 flex flex-wrap gap-x-4">
-              {company?.phone && <span>Tél : {company.phone}</span>}
-              {company?.email && <span>Email : {company.email}</span>}
+            <div>
+              <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight leading-snug">
+                {company?.company_name || 'MON ENTREPRISE BTP'}
+              </h2>
+              {company?.contact_name && (
+                <p className="text-xs text-slate-600 font-medium">Interlocuteur : {company.contact_name}</p>
+              )}
+              {(company?.address || company?.postal_code || company?.city) && (
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {[company.address, company.postal_code, company.city].filter(Boolean).join(', ')}
+                </p>
+              )}
+              <div className="text-xs text-slate-500 mt-1 flex flex-wrap gap-x-3">
+                {company?.phone && <span>Tél : {company.phone}</span>}
+                {company?.email && <span>Email : {company.email}</span>}
+              </div>
+              <div className="text-[10px] text-slate-400 mt-1 flex flex-wrap gap-x-3">
+                {company?.siret && <span>SIRET : {company.siret}</span>}
+                {company?.vat_number && <span>TVA : {company.vat_number}</span>}
+              </div>
             </div>
-            {company?.siret && (
-              <p className="text-[10px] text-slate-400 mt-1">SIRET : {company.siret}</p>
-            )}
           </div>
 
-          <div className="text-left sm:text-right bg-slate-50 p-4 rounded-xl border border-slate-100 min-w-[220px]">
+          <div className="text-left sm:text-right bg-slate-50 p-4 rounded-xl border border-slate-100 min-w-[220px] w-full sm:w-auto">
             <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-1">
               Chantier & Client
             </span>
@@ -199,13 +255,16 @@ export default function ReportView({
         </div>
 
         {/* TITRE DU DOCUMENT */}
-        <div className="my-8 text-center sm:text-left">
-          <div className="inline-block px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider mb-2 bg-slate-100 text-slate-700">
+        <div className="my-6 text-center sm:text-left">
+          <div
+            className="inline-block px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider mb-2 text-white"
+            style={{ backgroundColor: primaryColor }}
+          >
             {docType === 'internal' && '🛠️ Fiche Technique Interne — Atelier & Chantier'}
             {docType === 'visit' && '👔 Rapport de Visite Technique'}
             {docType === 'quote' && '💰 Devis Estimatif des Travaux'}
           </div>
-          <h1 className="text-2xl font-black text-slate-900">
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900">
             {docType === 'internal' && 'Détail des opérations et relevés terrain'}
             {docType === 'visit' && 'Synthèse de visite & État des lieux'}
             {docType === 'quote' && 'Proposition commerciale estimative'}
@@ -214,7 +273,7 @@ export default function ReportView({
 
         {/* SYNTHÈSE / ÉTAT DES LIEUX */}
         {analysis?.summary && (
-          <div className="mb-8 bg-slate-50 p-5 rounded-xl border border-slate-200">
+          <div className="mb-6 bg-slate-50 p-4 sm:p-5 rounded-xl border border-slate-200">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
               {docType === 'internal' ? 'Description & Contexte' : 'Objet & Constat initial'}
             </h3>
@@ -225,18 +284,17 @@ export default function ReportView({
         )}
 
         {/* TABLEAU DES TRAVAUX / LOTS */}
-        <div className="space-y-6 mb-8">
+        <div className="space-y-5 mb-6">
           {(analysis?.lots || []).map((lot, idx) => (
             <div key={idx} className="border border-slate-200 rounded-xl overflow-hidden">
               <div className="bg-slate-100 px-4 py-2.5 font-black text-xs text-slate-800 uppercase tracking-wider flex justify-between items-center">
                 <span>Lot {idx + 1} — {lot.name}</span>
                 {docType === 'quote' && (
                   <span className="text-slate-600 font-bold">
-                    Sous-total : {lot.tasks.reduce((s, t) => s + ((t.quantity || 0) * (t.unit_price || 0)), 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency} HT
+Sous-total : {lot.tasks.reduce((s, t) => s + (parseNum(t.quantity) * parseNum(t.unit_price)), 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency} HT
                   </span>
                 )}
               </div>
-
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/50 text-[11px] font-bold text-slate-500">
@@ -255,7 +313,6 @@ export default function ReportView({
                     const q = typeof task.quantity === 'number' ? task.quantity : null;
                     const p = typeof task.unit_price === 'number' ? task.unit_price : 0;
                     const lineTotal = (q || 0) * p;
-
                     return (
                       <tr key={tIdx} className="hover:bg-slate-50/50">
                         <td className="p-3">
@@ -296,7 +353,7 @@ export default function ReportView({
 
         {/* RÉCAPITULATIF FINANCIER (Devis uniquement) */}
         {docType === 'quote' && (
-          <div className="flex justify-end mb-8">
+          <div className="flex justify-end mb-6">
             <div className="w-full sm:w-80 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
               <div className="flex justify-between text-slate-600">
                 <span>Total HT :</span>
@@ -326,8 +383,8 @@ export default function ReportView({
 
         {/* PRÉCONISATIONS & RÈGLES DE L'ART */}
         {(analysis?.recommendations?.length || 0) > 0 && (
-          <div className="mb-8 border border-slate-200 rounded-xl p-5 bg-white">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-1.5">
+          <div className="mb-6 border border-slate-200 rounded-xl p-4 sm:p-5 bg-white">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5 flex items-center gap-1.5">
               <span>💡</span> Préconisations techniques & Normes applicables
             </h3>
             <ul className="space-y-1.5 text-xs text-slate-700">
@@ -341,18 +398,20 @@ export default function ReportView({
           </div>
         )}
 
-        {/* POINTS D'ATTENTION & CHECKLIST SELON LE DOCUMENT */}
+        {/* CHECK-LIST & POINTS TECHNIQUES (Fiche Interne) */}
         {docType === 'internal' && normalizedMissing.length > 0 && (
-          <div className="mb-8 bg-amber-50/60 border border-amber-200 rounded-xl p-5">
-            <h3 className="text-xs font-black uppercase tracking-wider text-amber-900 mb-3 flex items-center gap-1.5">
-              <span>📋</span> Check-list de chantier & Points à vérifier
+          <div className="mb-6 bg-amber-50/60 border border-amber-200 rounded-xl p-4 sm:p-5">
+            <h3 className="text-xs font-black uppercase tracking-wider text-amber-900 mb-2.5 flex items-center gap-1.5">
+              <CheckSquare className="w-4 h-4 text-amber-700" /> Check-list de chantier & Points à vérifier
             </h3>
             <ul className="space-y-2 text-xs">
               {normalizedMissing.map((item, idx) => (
                 <li key={idx} className="flex items-center gap-2">
-                  <span className={`text-sm ${item.checked ? 'text-emerald-600 font-bold' : 'text-slate-400'}`}>
-                    {item.checked ? '☑' : '☐'}
-                  </span>
+                  {item.checked ? (
+                    <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <Square className="w-4 h-4 text-slate-400 shrink-0" />
+                  )}
                   <span className={item.checked ? 'line-through text-slate-400' : 'text-slate-800 font-medium'}>
                     {item.text}
                   </span>
@@ -362,10 +421,11 @@ export default function ReportView({
           </div>
         )}
 
+        {/* RÉSERVES TECHNIQUES (Rapport de Visite) */}
         {docType === 'visit' && pendingMissing.length > 0 && (
-          <div className="mb-8 bg-slate-50 border border-slate-200 rounded-xl p-5">
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 mb-3 flex items-center gap-1.5">
-              <span>ℹ️</span> Réserves techniques & informations à confirmer
+          <div className="mb-6 bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-5">
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 mb-2.5 flex items-center gap-1.5">
+              <FileText className="w-4 h-4 text-slate-600" /> Réserves techniques & informations à confirmer
             </h3>
             <ul className="space-y-1.5 text-xs text-slate-600">
               {pendingMissing.map((item, idx) => (
@@ -379,19 +439,19 @@ export default function ReportView({
         )}
 
         {/* TRANSCRIPTIONS BRUTES (Fiche Interne uniquement) */}
-        {docType === 'internal' && (notes || []).length > 0 && (
-          <div className="mb-8 border border-slate-200 rounded-xl p-5 bg-slate-50">
+        {docType === 'internal' && voiceNotes.length > 0 && (
+          <div className="mb-6 border border-slate-200 rounded-xl p-4 sm:p-5 bg-slate-50">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-1.5">
-              <span>🎙️</span> Notes vocales & transcriptions brutes ({notes.length})
+              <span>🎙️</span> Notes vocales & transcriptions brutes ({voiceNotes.length})
             </h3>
-            <div className="space-y-3">
-              {notes.map((note) => (
+            <div className="space-y-2.5">
+              {voiceNotes.map((note) => (
                 <div key={note.id} className="bg-white p-3 rounded-lg border border-slate-200 text-xs">
                   <p className="text-[10px] text-slate-400 font-mono mb-1">
                     {new Date(note.created_at).toLocaleString('fr-FR')}
                   </p>
                   <p className="text-slate-700 italic leading-relaxed">
-                    « {note.transcription || 'Aucune transcription disponible'} »
+                    « {note.transcription} »
                   </p>
                 </div>
               ))}
@@ -401,16 +461,18 @@ export default function ReportView({
 
         {/* CADRE SIGNATURE POUR DEVIS */}
         {docType === 'quote' && (
-          <div className="mt-10 border-t border-slate-200 pt-6">
-            <div className="grid grid-cols-2 gap-8 text-xs">
+          <div className="mt-8 border-t border-slate-200 pt-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
               <div>
                 <p className="font-bold text-slate-900 mb-1">Pour l&apos;entreprise :</p>
-                <p className="text-[11px] text-slate-500 mb-12">Signature et cachet</p>
+                <p className="text-[11px] text-slate-500 mb-10">Signature et cachet</p>
                 <div className="h-0.5 bg-slate-200 w-3/4"></div>
               </div>
               <div className="border border-slate-300 rounded-xl p-4 bg-slate-50">
                 <p className="font-bold text-slate-900 mb-1">Bon pour accord et exécution des travaux :</p>
-                <p className="text-[10px] text-slate-500 mb-12">Date, mention manuscrite « Bon pour accord » et signature du client</p>
+                <p className="text-[10px] text-slate-500 mb-10">
+                  Date, mention manuscrite « Bon pour accord » et signature du client
+                </p>
                 <div className="h-0.5 bg-slate-300 w-full"></div>
               </div>
             </div>
@@ -418,16 +480,34 @@ export default function ReportView({
         )}
 
         {/* PIED DE PAGE LÉGAL (Sur tous les docs imprimés) */}
-        <div className="mt-12 pt-6 border-t border-slate-200 text-center text-[10px] text-slate-400 space-y-1">
-          <p>
-            {company?.company_name || 'Entreprise de bâtiment'} — {company?.address || 'France'}
-            {company?.siret && ` — SIRET : ${company.siret}`}
-            {company?.rge_mention && ` — RGE : ${company.rge_mention}`}
-            {company?.decennale_info && ` — Assurance Décennale : ${company.decennale_info}`}
-          </p>
-          <p>Document généré avec Blixxor — Logiciel de chiffrage et suivi de chantier.</p>
-        </div>
+        <div className="mt-10 pt-5 border-t border-slate-200 text-center text-[10px] text-slate-400 space-y-1.5">
+          {/* Mentions & Assurance décennale */}
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-slate-500">
+            <span className="font-semibold text-slate-700">{company?.company_name || 'Entreprise BTP'}</span>
+            {company?.siret && <span>• SIRET : {company.siret}</span>}
+            {company?.vat_number && <span>• N° TVA : {company.vat_number}</span>}
+            {company?.insurance_name && (
+              <span className="flex items-center gap-1 text-emerald-700">
+                <ShieldCheck className="w-3 h-3" />
+                Assurance Décennale : {company.insurance_name}
+                {company.insurance_policy ? ` (Contrat n° ${company.insurance_policy})` : ''}
+                {company.insurance_coverage ? ` — ${company.insurance_coverage}` : ''}
+              </span>
+            )}
+          </div>
 
+          {/* Notes de bas de page libres */}
+          {company?.footer_notes && (
+            <p className="text-slate-500 italic max-w-2xl mx-auto">{company.footer_notes}</p>
+          )}
+
+          {/* Badge Blixxor (optionnel) */}
+          {company?.show_blixxor_badge !== false && (
+            <p className="text-slate-400 text-[9px] pt-1">
+              Document généré avec <span className="font-semibold text-slate-600">Blixxor</span> — Logiciel de chiffrage et suivi de chantier.
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );

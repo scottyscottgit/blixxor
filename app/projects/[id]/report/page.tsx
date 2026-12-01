@@ -2,15 +2,19 @@
 import { notFound } from 'next/navigation';
 import ReportView from '@/components/ReportView';
 
+export const dynamic = 'force-dynamic';
+
 export default async function ProjectReportPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ mode?: string }>;
+  searchParams: Promise<{ type?: string; mode?: string }>;
 }) {
   const { id } = await params;
-  const { mode } = await searchParams;
+  const { type, mode } = await searchParams;
+  const initialType = (type || mode || 'internal') as 'internal' | 'visit' | 'quote';
+
   const supabase = await createClient();
 
   const { data: project } = await supabase
@@ -23,8 +27,8 @@ export default async function ProjectReportPage({
     notFound();
   }
 
-  const { data: mediaItems } = await supabase
-    .from('media')
+  const { data: notes } = await supabase
+    .from('notes')
     .select('*')
     .eq('project_id', id)
     .order('created_at', { ascending: true });
@@ -41,18 +45,13 @@ export default async function ProjectReportPage({
     .eq('project_id', id)
     .maybeSingle();
 
-  const initialMode =
-    mode === 'client' || mode === 'internal' || mode === 'quote'
-      ? (mode as 'quote' | 'client' | 'internal')
-      : 'quote';
-
   return (
     <ReportView
       project={project}
-      mediaItems={mediaItems || []}
+      notes={notes || []}
       company={company}
       analysis={analysis}
-      initialMode={initialMode}
+      initialDocType={initialType}
     />
   );
 }

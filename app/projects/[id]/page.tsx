@@ -1,7 +1,7 @@
 ﻿import { createClient } from '@/utils/supabase/server';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import MediaCard from './MediaCard';
+import MediaCard, { MediaItem } from './MediaCard';
 import TechnicalAnalysis from '@/components/TechnicalAnalysis';
 import { Camera, Mic } from 'lucide-react';
 
@@ -23,11 +23,13 @@ export default async function ProjectPage({
     notFound();
   }
 
-  const { data: notes } = await supabase
-    .from('notes')
+  const { data: mediaList } = await supabase
+    .from('media')
     .select('*')
     .eq('project_id', id)
     .order('created_at', { ascending: false });
+
+  const mediaItems: MediaItem[] = (mediaList || []) as MediaItem[];
 
   return (
     <main className="max-w-4xl mx-auto p-4 md:p-6 pb-24 space-y-6">
@@ -129,12 +131,12 @@ export default async function ProjectPage({
       {/* Liste des médias / notes */}
       <section className="space-y-4">
         <h2 className="text-base font-bold text-slate-800">
-          Notes de terrain ({notes?.length || 0})
+          Notes de terrain ({mediaItems.length})
         </h2>
-        {notes && notes.length > 0 ? (
+        {mediaItems.length > 0 ? (
           <div className="grid grid-cols-1 gap-4">
-            {notes.map((note) => (
-              <MediaCard key={note.id} note={note} />
+            {mediaItems.map((item) => (
+              <MediaCard key={item.id} media={item} />
             ))}
           </div>
         ) : (
