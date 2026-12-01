@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Printer, Building2, ShieldCheck, CheckSquare, Square, FileText } from 'lucide-react';
+import { ArrowLeft, Printer, Building2, ShieldCheck, CheckSquare, Square, FileText, Share2 } from 'lucide-react';
+import ShareModal from './ShareModal';
 
 interface Task {
   description: string;
@@ -93,14 +94,14 @@ export default function ReportView({
   const searchParams = useSearchParams();
   const paramType = searchParams.get('type') as 'internal' | 'visit' | 'quote' | null;
   const [docType, setDocType] = useState<'internal' | 'visit' | 'quote'>(paramType || initialDocType);
+  const [isShareOpen, setIsShareOpen] = useState(false);
 
   const primaryColor = company?.primary_color || '#2563eb';
   const currency = analysis?.currency || '€';
   const tax1 = analysis?.tax1 || { name: 'TVA', rate: analysis?.vat_rate ?? 10 };
   const tax2 = analysis?.tax2 || null;
 
-  // Calculs financiers
-  // Helper pour éviter tout "NaN" si une quantité est un texte ou indéfinie
+  // Helper de conversion numérique sécurisée anti-NaN
   const parseNum = (v: unknown): number => {
     if (typeof v === 'number' && !isNaN(v)) return v;
     if (typeof v === 'string') {
@@ -110,7 +111,7 @@ export default function ReportView({
     return 0;
   };
 
-  // Calculs financiers sécurisés
+  // Calculs financiers
   const totalHT = (analysis?.lots || []).reduce((sum, lot) => {
     return (
       sum +
@@ -137,24 +138,25 @@ export default function ReportView({
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto p-3 sm:p-6 pb-24">
-      {/* Barre d'outils haut (masquée à l'impression) */}
-      <div className="print:hidden flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+       {/* Barre d'outils haut (masquée à l'impression) */}
+       <div className="print:hidden flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2.5 sm:px-4 sm:py-3 rounded-2xl border border-slate-200 shadow-sm">
+        {/* Lien retour */}
         <Link
           href={`/projects/${project.id}`}
-          className="text-xs font-bold text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 uppercase tracking-wider"
+          className="text-xs font-bold text-slate-500 hover:text-slate-900 transition flex items-center gap-1 uppercase tracking-wider shrink-0"
         >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Retour au chantier</span>
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Retour</span>
         </Link>
 
-        {/* Sélecteur de Document : 1. Fiche Interne, 2. Rapport Visite, 3. Devis */}
-        <div className="flex bg-slate-100 p-1 rounded-xl gap-1 text-xs font-bold">
+        {/* Sélecteur des 3 documents (sans scrollbar parasite) */}
+        <div className="flex items-center bg-slate-100 p-1 rounded-xl gap-0.5 text-xs font-bold">
           <button
             type="button"
             onClick={() => setDocType('internal')}
-            className={`flex-1 sm:flex-none px-3.5 py-2 rounded-lg transition ${
+            className={`px-2.5 py-1.5 rounded-lg transition text-[11px] sm:text-xs ${
               docType === 'internal'
-                ? 'bg-white text-slate-900 shadow-sm'
+                ? 'bg-white text-slate-900 shadow-sm font-black'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -163,9 +165,9 @@ export default function ReportView({
           <button
             type="button"
             onClick={() => setDocType('visit')}
-            className={`flex-1 sm:flex-none px-3.5 py-2 rounded-lg transition ${
+            className={`px-2.5 py-1.5 rounded-lg transition text-[11px] sm:text-xs ${
               docType === 'visit'
-                ? 'bg-white text-slate-900 shadow-sm'
+                ? 'bg-white text-slate-900 shadow-sm font-black'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -174,9 +176,9 @@ export default function ReportView({
           <button
             type="button"
             onClick={() => setDocType('quote')}
-            className={`flex-1 sm:flex-none px-3.5 py-2 rounded-lg transition ${
+            className={`px-2.5 py-1.5 rounded-lg transition text-[11px] sm:text-xs ${
               docType === 'quote'
-                ? 'bg-white text-slate-900 shadow-sm'
+                ? 'bg-white text-slate-900 shadow-sm font-black'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -184,23 +186,37 @@ export default function ReportView({
           </button>
         </div>
 
-        {/* Bouton d'impression PDF */}
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center justify-center gap-2"
-        >
-          <Printer className="w-4 h-4" />
-          <span>Imprimer en PDF</span>
-        </button>
+        {/* Boutons d'Action à droite */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Bouton Partager au client (masqué sur la Fiche Interne) */}
+          {docType !== 'internal' && (
+            <button
+              type="button"
+              onClick={() => setIsShareOpen(true)}
+              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1 cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Partager</span>
+            </button>
+          )}
+
+          {/* Bouton d'impression PDF */}
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Imprimer</span>
+          </button>
+        </div>
       </div>
 
       {/* FEUILLE DU DOCUMENT (Page A4) */}
       <div 
-  className="bg-white rounded-2xl border border-slate-200 border-t-4 p-6 sm:p-10 shadow-sm text-slate-800 print:border-none print:shadow-none print:p-0 print:m-0"
-  style={{ borderTopColor: primaryColor }}
->
-        
+        className="bg-white rounded-2xl border border-slate-200 border-t-4 p-6 sm:p-10 shadow-sm text-slate-800 print:border-none print:shadow-none print:p-0 print:m-0"
+        style={{ borderTopColor: primaryColor }}
+      >
         {/* EN-TÊTE PROFESSIONNEL AVEC LOGO & MENTIONS DE L'ENTREPRISE */}
         <div className="flex flex-col sm:flex-row justify-between items-start gap-6 border-b border-slate-200 pb-6">
           <div className="flex items-start gap-4">
@@ -291,7 +307,7 @@ export default function ReportView({
                 <span>Lot {idx + 1} — {lot.name}</span>
                 {docType === 'quote' && (
                   <span className="text-slate-600 font-bold">
-Sous-total : {lot.tasks.reduce((s, t) => s + (parseNum(t.quantity) * parseNum(t.unit_price)), 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency} HT
+                    Sous-total : {lot.tasks.reduce((s, t) => s + (parseNum(t.quantity) * parseNum(t.unit_price)), 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency} HT
                   </span>
                 )}
               </div>
@@ -509,6 +525,19 @@ Sous-total : {lot.tasks.reduce((s, t) => s + (parseNum(t.quantity) * parseNum(t.
           )}
         </div>
       </div>
+
+      {/* Modale de partage WhatsApp / Email */}
+      {docType !== 'internal' && (
+        <ShareModal
+          isOpen={isShareOpen}
+          onClose={() => setIsShareOpen(false)}
+          docType={docType}
+          projectName={project.name}
+          companyName={company?.company_name || 'Votre Artisan'}
+          totalTTC={totalTTC}
+          currency={currency}
+        />
+      )}
     </div>
   );
 }
