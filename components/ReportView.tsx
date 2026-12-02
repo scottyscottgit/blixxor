@@ -46,6 +46,9 @@ interface Project {
   address: string;
   status?: string;
   created_at?: string;
+  client_name?: string | null;
+  client_phone?: string | null;
+  client_email?: string | null;
 }
 
 interface Note {
@@ -526,14 +529,18 @@ export default function ReportView({
         </div>
       </div>
 
-      {/* Modale de partage WhatsApp / Email */}
-      {docType !== 'internal' && (
+           {/* Modale de partage WhatsApp / Email */}
+           {docType !== 'internal' && (
         <ShareModal
           isOpen={isShareOpen}
           onClose={() => setIsShareOpen(false)}
           docType={docType}
+          projectId={project.id}
           projectName={project.name}
           companyName={company?.company_name || 'Votre Artisan'}
+          clientName={project.client_name}
+          clientPhone={project.client_phone}
+          clientEmail={project.client_email}
           totalTTC={totalTTC}
           currency={currency}
         />
