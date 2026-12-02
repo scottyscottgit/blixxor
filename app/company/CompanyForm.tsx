@@ -2,8 +2,21 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Building2, Save, ShieldCheck, Palette, Upload, Loader2, CheckCircle2, Info } from "lucide-react";
+import { 
+  ArrowLeft, 
+  Building2, 
+  Save, 
+  ShieldCheck, 
+  Palette, 
+  Upload, 
+  Loader2, 
+  CheckCircle2, 
+  Info,
+  Globe,
+  Coins
+} from "lucide-react";
 import { saveCompanySettings } from "./actions";
+import { MARKET_PRESETS, formatMoney } from "@/utils/currencies";
 
 const COLORS = [
   { name: "Bleu Pro", hex: "#2563eb" },
@@ -20,16 +33,16 @@ const IDENTITY_FIELDS = [
   { key: "phone", label: "Téléphone", placeholder: "06 12 34 56 78" },
   { key: "email", label: "Email professionnel", placeholder: "contact@dupont.fr", full: true },
   { key: "address", label: "Adresse", placeholder: "14 rue des Artisans", full: true },
-  { key: "postal_code", label: "Code postal", placeholder: "75011" },
+  { key: "postal_code", label: "Code postal / Zip", placeholder: "75011" },
   { key: "city", label: "Ville", placeholder: "Paris" },
 ];
 
 const LEGAL_FIELDS = [
-  { key: "siret", label: "SIRET", placeholder: "123 456 789 00012" },
-  { key: "vat_number", label: "N° TVA intracommunautaire", placeholder: "FR12345678901" },
-  { key: "insurance_name", label: "Assureur décennale / RCP", placeholder: "SMABTP, AXA, MAAF…" },
-  { key: "insurance_policy", label: "N° de contrat", placeholder: "POL-987654321" },
-  { key: "insurance_coverage", label: "Zone de couverture", placeholder: "France métropolitaine", full: true },
+  { key: "siret", label: "Identifiant légal (SIRET, ABN, EIN…)", placeholder: "123 456 789 00012" },
+  { key: "vat_number", label: "N° Taxe / TVA intracommunautaire", placeholder: "FR12345678901" },
+  { key: "insurance_name", label: "Assureur décennale / RCP / Liability", placeholder: "SMABTP, AXA, Hiscox…" },
+  { key: "insurance_policy", label: "N° de police d'assurance", placeholder: "POL-987654321" },
+  { key: "insurance_coverage", label: "Zone de couverture", placeholder: "Nationale / Régionale", full: true },
 ];
 
 const inputClass =
@@ -50,7 +63,11 @@ export default function CompanyForm({ initial }: { initial: Record<string, any> 
     insurance_policy: initial.insurance_policy ?? "",
     insurance_coverage: initial.insurance_coverage ?? "France métropolitaine",
     footer_notes: initial.footer_notes ?? "",
+    currency: initial.currency ?? "EUR",
+    tax_label: initial.tax_label ?? "TVA",
+    country_code: initial.country_code ?? "FR",
   });
+
   const [color, setColor] = useState<string>(initial.primary_color || "#2563eb");
   const [badge, setBadge] = useState<boolean>(initial.show_blixxor_badge ?? true);
   const [logoUrl, setLogoUrl] = useState<string>(initial.logo_url || "");
@@ -61,6 +78,17 @@ export default function CompanyForm({ initial }: { initial: Record<string, any> 
   const [error, setError] = useState<string | null>(null);
 
   const setField = (key: string, v: string) => setValues((prev) => ({ ...prev, [key]: v }));
+
+  const handleCountryPresetChange = (countryCode: string) => {
+    const preset = MARKET_PRESETS.find((p) => p.countryCode === countryCode);
+    if (!preset) return;
+    setValues((prev) => ({
+      ...prev,
+      country_code: preset.countryCode,
+      currency: preset.currency,
+      tax_label: preset.taxLabel,
+    }));
+  };
 
   const onLogo = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -131,7 +159,7 @@ export default function CompanyForm({ initial }: { initial: Record<string, any> 
             <h1 className="text-lg font-bold flex items-center gap-2">
               <Building2 className="w-5 h-5 text-blue-600" /> Mon Entreprise
             </h1>
-            <p className="text-xs text-slate-500">Identité, mentions & documents</p>
+            <p className="text-xs text-slate-500">Identité, devises & mentions</p>
           </div>
         </div>
         <button
@@ -156,6 +184,64 @@ export default function CompanyForm({ initial }: { initial: Record<string, any> 
           </div>
         )}
 
+        {/* SECTION 1 : MARCHÉ & DEVISE INTERNATIONALE */}
+        <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+          <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+            <Globe className="w-5 h-5 text-fuchsia-600" />
+            <h2 className="font-bold">Marché cible, Devise & Taxes</h2>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Pays d'opération (Préréglage)</label>
+              <select
+                value={values.country_code}
+                onChange={(e) => handleCountryPresetChange(e.target.value)}
+                className={inputClass}
+              >
+                {MARKET_PRESETS.map((p) => (
+                  <option key={p.countryCode} value={p.countryCode}>
+                    {p.countryName} ({p.currency} - {p.taxLabel})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Devise active</label>
+                <input
+                  type="text"
+                  value={values.currency}
+                  readOnly
+                  className="w-full px-3 py-2 bg-slate-100 border border-slate-300 rounded-xl text-sm font-mono font-bold text-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Nom de la taxe</label>
+                <input
+                  type="text"
+                  value={values.tax_label}
+                  onChange={(e) => setField("tax_label", e.target.value)}
+                  placeholder="Ex : GST, Sales Tax, TVA"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            {/* Aperçu formatage direct */}
+            <div className="p-3 bg-slate-900 text-white rounded-xl flex items-center justify-between text-xs">
+              <span className="text-slate-400 flex items-center gap-1.5">
+                <Coins className="w-4 h-4 text-fuchsia-400" /> Aperçu chiffrage :
+              </span>
+              <span className="font-mono font-bold text-fuchsia-300 text-sm">
+                {formatMoney(4850, values.currency)}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 2 : LOGO & COULEUR */}
         <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-5">
           <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
             <Palette className="w-5 h-5 text-blue-600" />
@@ -189,7 +275,6 @@ export default function CompanyForm({ initial }: { initial: Record<string, any> 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {COLORS.map((c) => (
                 <button
-                  key={c.hex}
                   type="button"
                   onClick={() => setColor(c.hex)}
                   className={`flex items-center gap-2 p-2 rounded-xl border text-xs font-medium ${
@@ -209,6 +294,7 @@ export default function CompanyForm({ initial }: { initial: Record<string, any> 
           </div>
         </section>
 
+        {/* SECTION 3 : COORDONNÉES */}
         <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
             <Building2 className="w-5 h-5 text-blue-600" />
@@ -217,14 +303,16 @@ export default function CompanyForm({ initial }: { initial: Record<string, any> 
           {renderFields(IDENTITY_FIELDS)}
         </section>
 
+        {/* SECTION 4 : MENTIONS LÉGALES */}
         <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
             <ShieldCheck className="w-5 h-5 text-emerald-600" />
-            <h2 className="font-bold">Mentions légales & assurance décennale</h2>
+            <h2 className="font-bold">Mentions légales & Assurances</h2>
           </div>
           {renderFields(LEGAL_FIELDS)}
         </section>
 
+        {/* SECTION 5 : PIED DE PAGE */}
         <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <h2 className="font-bold">Pied de page</h2>
           <textarea

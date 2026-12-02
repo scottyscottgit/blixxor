@@ -1,148 +1,155 @@
-﻿import { createClient } from '@/utils/supabase/server';
-import { notFound } from 'next/navigation';
-import Link from 'next/link';
-import MediaCard, { MediaItem } from './MediaCard';
-import TechnicalAnalysis from '@/components/TechnicalAnalysis';
-import { Camera, Mic } from 'lucide-react';
+﻿import { createClient } from "@/utils/supabase/server";
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import { ArrowLeft, Calendar, MapPin, FileText, Sparkles, Mic, Camera } from "lucide-react";
+import MediaCard from "./MediaCard";
+import ProjectStatusHeader from "@/components/ProjectStatusHeader";
 
-export default async function ProjectPage({
-  params,
-}: {
+export const dynamic = "force-dynamic";
+
+interface PageProps {
   params: Promise<{ id: string }>;
-}) {
+}
+
+export default async function ProjectDetailPage({ params }: PageProps) {
   const { id } = await params;
   const supabase = await createClient();
 
-  const { data: project } = await supabase
-    .from('projects')
-    .select('*')
-    .eq('id', id)
+  // 1. Récupération du chantier
+  const { data: project, error: projectError } = await supabase
+    .from("projects")
+    .select("*")
+    .eq("id", id)
     .single();
 
-  if (!project) {
+  if (projectError || !project) {
     notFound();
   }
 
-  const { data: mediaList } = await supabase
-    .from('media')
-    .select('*')
-    .eq('project_id', id)
-    .order('created_at', { ascending: false });
+  // 2. Récupération des médias / notes
+  const { data: mediaItems } = await supabase
+    .from("media")
+    .select("*")
+    .eq("project_id", id)
+    .order("created_at", { ascending: false });
 
-  const mediaItems: MediaItem[] = (mediaList || []) as MediaItem[];
+  // 3. Vérification de l'existence d'un rapport généré
+  const { data: report } = await supabase
+    .from("reports")
+    .select("id, updated_at")
+    .eq("project_id", id)
+    .maybeSingle();
 
   return (
-    <main className="max-w-4xl mx-auto p-4 md:p-6 pb-24 space-y-6">
-      {/* En-tête */}
-      <div>
-        <Link
-          href="/"
-          className="text-sm text-slate-500 hover:text-slate-800 transition flex items-center gap-1 mb-2 font-medium"
-        >
-          ← Retour aux chantiers
-        </Link>
-        <h1 className="text-3xl font-black text-slate-900 tracking-tight">
-          {project.name}
-        </h1>
-        <p className="text-slate-500 text-sm mt-0.5">
-          {project.address || 'Lieu non défini'}
-        </p>
-      </div>
-
-      {/* Gros boutons PHOTO et AUDIO */}
-      <div className="grid grid-cols-2 gap-4">
-        <Link
-          href={`/capture?projectId=${id}&project_id=${id}&type=photo`}
-          className="bg-blue-600 hover:bg-blue-700 text-white p-4 rounded-2xl flex flex-col items-center justify-center gap-2 font-bold shadow-sm transition"
-        >
-          <Camera className="w-6 h-6" />
-          <span>PHOTO</span>
-        </Link>
-        <Link
-          href={`/capture?projectId=${id}&project_id=${id}&type=audio`}
-          className="bg-emerald-600 hover:bg-emerald-700 text-white p-4 rounded-2xl flex flex-col items-center justify-center gap-2 font-bold shadow-sm transition"
-        >
-          <Mic className="w-6 h-6" />
-          <span>AUDIO</span>
-        </Link>
-      </div>
-
-      {/* Hub des 3 Documents dans l'ordre chronologique */}
-      <div className="space-y-3">
-        <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">
-          Documents du chantier
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {/* 1. Fiche Interne */}
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 p-4 md:p-8">
+      <div className="max-w-4xl mx-auto space-y-6">
+        
+        {/* Navigation & Raccourcis */}
+        <div className="flex items-center justify-between gap-4">
           <Link
-            href={`/projects/${id}/report?type=internal`}
-            className="group block p-4 bg-white border border-slate-200 hover:border-amber-400 hover:shadow-md rounded-2xl transition duration-150"
+            href="/"
+            className="inline-flex items-center gap-2 text-sm text-zinc-400 hover:text-white transition"
           >
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="text-xl">🛠️</span>
-              <h3 className="text-sm font-black text-slate-900 group-hover:text-amber-600 transition">
-                Fiche Interne
-              </h3>
-            </div>
-            <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
-              Atelier & équipe : check-list technique, cotes et transcriptions brutes.
-            </p>
+            <ArrowLeft className="w-4 h-4" />
+            Retour aux chantiers
           </Link>
 
-          {/* 2. Rapport de Visite */}
+          {report && (
+            <Link
+              href={`/projects/${project.id}/report`}
+              className="inline-flex items-center gap-2 px-3 py-1.5 bg-fuchsia-600/20 hover:bg-fuchsia-600/30 text-fuchsia-300 border border-fuchsia-500/30 rounded-xl text-xs font-semibold shadow-sm transition"
+            >
+              <FileText className="w-4 h-4 text-fuchsia-400" />
+              Voir les documents
+            </Link>
+          )}
+        </div>
+
+        {/* En-tête du chantier */}
+        <div className="space-y-1">
+        <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">
+            {project.title || project.name || "Chantier sans titre"}
+          </h1>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400">
+            {project.address && (
+              <span className="flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-zinc-500" />
+                {project.address}
+              </span>
+            )}
+            <span className="flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-zinc-500" />
+              {new Date(project.created_at).toLocaleDateString("fr-FR")}
+            </span>
+          </div>
+        </div>
+
+        {/* Sélecteur de Statut & Contact Client */}
+        <ProjectStatusHeader project={project} />
+
+        {/* Boutons d'action terrain (Capture + IA) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Link
-            href={`/projects/${id}/report?type=visit`}
-            className="group block p-4 bg-white border border-slate-200 hover:border-indigo-400 hover:shadow-md rounded-2xl transition duration-150"
+            href={`/capture?projectId=${project.id}`}
+            className="p-4 bg-zinc-900 border border-zinc-800 hover:border-zinc-700 rounded-2xl flex items-center justify-between gap-3 group transition"
           >
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="text-xl">👔</span>
-              <h3 className="text-sm font-black text-slate-900 group-hover:text-indigo-600 transition">
-                Rapport de Visite
-              </h3>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-fuchsia-500/10 border border-fuchsia-500/20 flex items-center justify-center text-fuchsia-400">
+                <Mic className="w-5 h-5" />
+              </div>
+              <div className="text-left">
+                <div className="text-sm font-bold text-white group-hover:text-fuchsia-300 transition">
+                  Capturer sur le terrain
+                </div>
+                <div className="text-xs text-zinc-400">
+                  Notes vocales & photos
+                </div>
+              </div>
             </div>
-            <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
-              Pour le client : constats DTU et synthèse sans mention de prix.
-            </p>
+            <Camera className="w-4 h-4 text-zinc-500 group-hover:text-zinc-300 transition" />
           </Link>
 
-          {/* 3. Devis Estimatif */}
           <Link
-            href={`/projects/${id}/report?type=quote`}
-            className="group block p-4 bg-white border border-slate-200 hover:border-emerald-400 hover:shadow-md rounded-2xl transition duration-150"
+            href={`/projects/${project.id}/report`}
+            className="p-4 bg-gradient-to-r from-fuchsia-950/40 via-purple-950/40 to-zinc-900 border border-fuchsia-800/30 hover:border-fuchsia-700/50 rounded-2xl flex items-center justify-between gap-3 group transition"
           >
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="text-xl">💰</span>
-              <h3 className="text-sm font-black text-slate-900 group-hover:text-emerald-600 transition">
-                Devis Estimatif
-              </h3>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-fuchsia-500/20 border border-fuchsia-500/30 flex items-center justify-center text-fuchsia-400">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div className="text-left">
+                <div className="text-sm font-bold text-white group-hover:text-fuchsia-300 transition">
+                  {report ? "Consulter les documents" : "Générer les documents"}
+                </div>
+                <div className="text-xs text-zinc-400">
+                  Devis, Fiche & Compte-rendu
+                </div>
+              </div>
             </div>
-            <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
-              Chiffrage complet : prix unitaires, taxes locales et bon pour accord.
-            </p>
+            <FileText className="w-4 h-4 text-fuchsia-400" />
           </Link>
         </div>
-      </div>
 
-      {/* Analyse Technique & Chiffrage */}
-      <div className="my-6">
-        <TechnicalAnalysis projectId={id} />
-      </div>
+        {/* Liste des notes vocales et photos capturées */}
+        <div className="space-y-3">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-400">
+            Éléments capturés sur le terrain ({mediaItems?.length || 0})
+          </h2>
 
-      {/* Liste des médias / notes */}
-      <section className="space-y-4">
-        <h2 className="text-base font-bold text-slate-800">
-          Notes de terrain ({mediaItems.length})
-        </h2>
-        {mediaItems.length > 0 ? (
-          <div className="grid grid-cols-1 gap-4">
-            {mediaItems.map((item) => (
-              <MediaCard key={item.id} media={item} />
-            ))}
-          </div>
-        ) : (
-          <p className="text-slate-500 text-sm italic">Aucune note pour ce chantier.</p>
-        )}
-      </section>
-    </main>
+          {!mediaItems || mediaItems.length === 0 ? (
+            <div className="p-8 text-center bg-zinc-900/40 border border-zinc-800/60 rounded-2xl text-xs text-zinc-500">
+              Aucune note vocale ni photo capturée pour le moment.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {mediaItems.map((item) => (
+                <MediaCard key={item.id} media={item} />
+              ))}
+            </div>
+          )}
+        </div>
+
+      </div>
+    </div>
   );
 }

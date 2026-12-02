@@ -1,14 +1,19 @@
-'use client';
+"use client";
 
-import { useState } from 'react';
-import { X, MessageCircle, Mail, Copy, Check, Share2, ExternalLink } from 'lucide-react';
+import { useState } from "react";
+import { createClient } from "@/utils/supabase/client";
+import { X, MessageCircle, Mail, Copy, Check, Share2, ExternalLink, CheckCircle2 } from "lucide-react";
 
 interface ShareModalProps {
   isOpen: boolean;
   onClose: () => void;
-  docType: 'visit' | 'quote';
+  docType: "visit" | "quote";
+  projectId: string;
   projectName: string;
   companyName: string;
+  clientName?: string | null;
+  clientPhone?: string | null;
+  clientEmail?: string | null;
   totalTTC?: number;
   currency?: string;
 }
@@ -17,79 +22,106 @@ export default function ShareModal({
   isOpen,
   onClose,
   docType,
+  projectId,
   projectName,
   companyName,
+  clientName,
+  clientPhone,
+  clientEmail,
   totalTTC = 0,
-  currency = '€',
+  currency = "€",
 }: ShareModalProps) {
+  const supabase = createClient();
   const [copied, setCopied] = useState(false);
+  const [markedSent, setMarkedSent] = useState(false);
 
   if (!isOpen) return null;
 
-  // Récupération de l'URL actuelle du document
-  const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
-
-  // Textes pré-rédigés pour l'artisan
-  const isQuote = docType === 'quote';
-  const docTitle = isQuote ? 'Devis Estimatif' : 'Rapport de Visite Technique';
+  const currentUrl = typeof window !== "undefined" ? window.location.href : "";
+  const isQuote = docType === "quote";
+  const docTitle = isQuote ? "Devis Estimatif" : "Rapport de Visite Technique";
+  const greeting = clientName ? `Bonjour ${clientName},` : "Bonjour,";
 
   const defaultMessage = isQuote
-    ? `Bonjour,\n\nSuite à notre visite, voici le chiffrage estimatif pour vos travaux (${projectName}).\n\n💰 Montant prévisionnel : ${totalTTC.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency} TTC\n\n📄 Vous pouvez consulter et télécharger votre devis complet ici :\n${currentUrl}\n\nN'hésitez pas si vous avez des questions techniques.\n\nBien cordialement,\n${companyName}`
-    : `Bonjour,\n\nMerci pour votre accueil. Voici le compte-rendu de visite technique concernant vos travaux (${projectName}) avec les constats et préconisations.\n\n📋 Vous pouvez consulter votre rapport complet ici :\n${currentUrl}\n\nRestant à votre entière disposition,\n${companyName}`;
+    ? `${greeting}\n\nSuite à notre visite, voici le chiffrage estimatif pour vos travaux (${projectName}).\n\nMontant prévisionnel : ${totalTTC.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency} TTC\n\nVous pouvez consulter et télécharger votre devis complet ici :\n${currentUrl}\n\nN'hésitez pas si vous avez des questions techniques.\n\nBien cordialement,\n${companyName}`
+    : `${greeting}\n\nMerci pour votre accueil. Voici le compte-rendu de visite technique concernant vos travaux (${projectName}) avec les constats et préconisations.\n\nVous pouvez consulter votre rapport complet ici :\n${currentUrl}\n\nRestant à votre entière disposition,\n${companyName}`;
 
-  // Actions de partage
+  // Bascule automatique du chantier en "Devis envoyé"
+  const markQuoteAsSent = async () => {
+    if (!isQuote || markedSent) return;
+    setMarkedSent(true);
+    await supabase
+      .from("projects")
+      .update({
+        status: "quote_sent",
+        quote_sent_at: new Date().toISOString(),
+      })
+      .eq("id", projectId);
+  };
+
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(defaultMessage);
       setCopied(true);
+      await markQuoteAsSent();
       setTimeout(() => setCopied(false), 3000);
     } catch (err) {
-      console.error('Erreur copie presse-papier :', err);
+      console.error("Erreur copie presse-papier :", err);
     }
   };
 
-  const handleWhatsApp = () => {
+  const handleWhatsApp = async () => {
+    await markQuoteAsSent();
     const encoded = encodeURIComponent(defaultMessage);
-    window.open(`https://wa.me/?text=${encoded}`, '_blank');
+    const cleanPhone = (clientPhone || "").replace(/[\s.-]/g, "");
+    const intlPhone = cleanPhone.startsWith("0") ? "33" + cleanPhone.slice(1) : cleanPhone;
+    const url = intlPhone
+      ? `https://wa.me/${intlPhone}?text=${encoded}`
+      : `https://wa.me/?text=${encoded}`;
+    window.open(url, "_blank");
   };
 
-  const handleEmail = () => {
+  const handleEmail = async () => {
+    await markQuoteAsSent();
     const subject = encodeURIComponent(`${docTitle} — ${projectName} — ${companyName}`);
     const body = encodeURIComponent(defaultMessage);
-    window.open(`mailto:?subject=${subject}&body=${body}`, '_self');
+    const mailTo = clientEmail ? clientEmail : "";
+    window.open(`mailto:${mailTo}?subject=${subject}&body=${body}`, "_self");
   };
 
   const handleNativeShare = async () => {
-    if (typeof navigator !== 'undefined' && navigator.share) {
+    if (typeof navigator !== "undefined" && navigator.share) {
       try {
         await navigator.share({
           title: `${docTitle} - ${projectName}`,
           text: defaultMessage,
           url: currentUrl,
         });
-      } catch (err) {
+        await markQuoteAsSent();
+      } catch {
         // Annulation utilisateur
       }
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-100 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+      <div className="bg-zinc-900 border border-zinc-800 rounded-3xl max-w-md w-full shadow-2xl shadow-fuchsia-500/10 overflow-hidden text-zinc-100">
+        
         {/* En-tête de la modale */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">{isQuote ? '💰' : '👔'}</span>
-            <div>
-              <h3 className="text-sm font-black text-slate-900">
-                Transmettre au client
-              </h3>
-              <p className="text-[11px] text-slate-500">{docTitle}</p>
-            </div>
+        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-zinc-950/60">
+          <div>
+            <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-fuchsia-500 animate-pulse" />
+              Transmettre au client
+            </h3>
+            <p className="text-[11px] text-zinc-400">
+              {docTitle} {clientName ? `• ${clientName}` : ""}
+            </p>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-slate-200/70 text-slate-400 hover:text-slate-700 transition"
+            className="p-1.5 rounded-full hover:bg-zinc-800 text-zinc-400 hover:text-white transition"
           >
             <X className="w-5 h-5" />
           </button>
@@ -97,9 +129,21 @@ export default function ShareModal({
 
         {/* Corps de la modale */}
         <div className="p-6 space-y-4">
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Envoyez directement le document à votre client dans les minutes qui suivent la visite pour maximiser vos chances :
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            Envoie directement le document à ton client pour conclure plus vite.{" "}
+            {isQuote && (
+              <span className="text-fuchsia-400 font-medium">
+                Le statut passera automatiquement à &quot;Devis envoyé&quot; (suivi J+3 activé).
+              </span>
+            )}
           </p>
+
+          {markedSent && (
+            <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold">
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+              <span>Chantier marqué &quot;Devis envoyé&quot; !</span>
+            </div>
+          )}
 
           {/* Boutons d'action rapide */}
           <div className="grid grid-cols-1 gap-2.5">
@@ -107,47 +151,57 @@ export default function ShareModal({
             <button
               type="button"
               onClick={handleWhatsApp}
-              className="w-full flex items-center justify-between p-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold text-xs shadow-sm transition group"
+              className="w-full flex items-center justify-between p-3.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl font-bold text-xs shadow-lg shadow-emerald-600/20 transition group"
             >
               <div className="flex items-center gap-2.5">
                 <MessageCircle className="w-4 h-4 fill-white" />
-                <span>Envoyer par WhatsApp</span>
+                <span>
+                  Envoyer par WhatsApp {clientPhone ? `(${clientPhone})` : ""}
+                </span>
               </div>
-              <ExternalLink className="w-3.5 h-3.5 opacity-70 group-hover:opacity-100 transition" />
+              <ExternalLink className="w-3.5 h-3.5 opacity-75 group-hover:opacity-100 transition" />
             </button>
 
             {/* 2. EMAIL */}
             <button
               type="button"
               onClick={handleEmail}
-              className="w-full flex items-center justify-between p-3.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-bold text-xs shadow-sm transition group"
+              className="w-full flex items-center justify-between p-3.5 bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 text-white rounded-2xl font-bold text-xs shadow-lg shadow-fuchsia-600/20 transition group"
             >
               <div className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4" />
-                <span>Envoyer par Email</span>
+                <span>
+                  Envoyer par Email {clientEmail ? `(${clientEmail})` : ""}
+                </span>
               </div>
-              <ExternalLink className="w-3.5 h-3.5 opacity-70 group-hover:opacity-100 transition" />
+              <ExternalLink className="w-3.5 h-3.5 opacity-75 group-hover:opacity-100 transition" />
             </button>
 
             {/* 3. COPIER LE MESSAGE */}
             <button
               type="button"
               onClick={handleCopy}
-              className="w-full flex items-center justify-between p-3.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-2xl font-bold text-xs transition"
+              className="w-full flex items-center justify-between p-3.5 bg-zinc-800 hover:bg-zinc-750 border border-zinc-700 text-zinc-200 rounded-2xl font-bold text-xs transition"
             >
               <div className="flex items-center gap-2.5">
-                {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-slate-500" />}
-                <span>{copied ? 'Message copié dans le presse-papier !' : 'Copier le message & le lien'}</span>
+                {copied ? (
+                  <Check className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <Copy className="w-4 h-4 text-zinc-400" />
+                )}
+                <span>
+                  {copied ? "Message copié dans le presse-papier !" : "Copier le message & le lien"}
+                </span>
               </div>
-              {copied && <span className="text-[10px] font-semibold text-emerald-600">Prêt à coller</span>}
+              {copied && <span className="text-[10px] font-semibold text-emerald-400">Prêt à coller</span>}
             </button>
 
-            {/* 4. PARTAGE SYSTÈME SMARTPHONE (si supporté) */}
-            {typeof navigator !== 'undefined' && 'share' in navigator && (
+            {/* 4. PARTAGE SYSTÈME SMARTPHONE */}
+            {typeof navigator !== "undefined" && "share" in navigator && (
               <button
                 type="button"
                 onClick={handleNativeShare}
-                className="w-full flex items-center justify-center gap-2 p-2.5 text-slate-500 hover:text-slate-800 text-[11px] font-semibold transition"
+                className="w-full flex items-center justify-center gap-2 p-2.5 text-zinc-400 hover:text-white text-[11px] font-semibold transition"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>Autre application de partage (SMS, AirDrop...)</span>
@@ -156,9 +210,9 @@ export default function ShareModal({
           </div>
 
           {/* Aperçu du texte pré-rempli */}
-          <div className="mt-3 bg-slate-50 rounded-2xl p-3 border border-slate-200/80 text-[11px] text-slate-600">
-            <span className="font-bold text-slate-700 uppercase tracking-wider text-[9px] block mb-1">
-              Aperçu du message envoyé :
+          <div className="mt-3 bg-zinc-950/70 rounded-2xl p-3 border border-zinc-800 text-[11px] text-zinc-400">
+            <span className="font-bold text-zinc-300 uppercase tracking-wider text-[9px] block mb-1">
+              Aperçu du message :
             </span>
             <p className="whitespace-pre-wrap font-sans leading-relaxed line-clamp-4">
               {defaultMessage}

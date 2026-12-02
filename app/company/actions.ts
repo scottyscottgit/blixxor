@@ -7,6 +7,7 @@ const TEXT_FIELDS = [
   "company_name", "contact_name", "email", "phone", "address", "postal_code",
   "city", "siret", "vat_number", "insurance_name", "insurance_policy",
   "insurance_coverage", "footer_notes",
+  "currency", "tax_label", "country_code",
 ];
 
 export async function saveCompanySettings(formData: FormData) {
@@ -20,6 +21,9 @@ export async function saveCompanySettings(formData: FormData) {
     for (const f of TEXT_FIELDS) row[f] = String(formData.get(f) ?? "").trim();
     if (!row.company_name) row.company_name = "Mon Entreprise BTP";
     if (!row.insurance_coverage) row.insurance_coverage = "France métropolitaine";
+    if (!row.currency) row.currency = "EUR";
+    if (!row.tax_label) row.tax_label = "TVA";
+    if (!row.country_code) row.country_code = "FR";
     row.primary_color = String(formData.get("primary_color") || "#2563eb");
     row.show_blixxor_badge = formData.get("show_blixxor_badge") === "true";
 
