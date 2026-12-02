@@ -97,8 +97,8 @@ export default function ReportView({
   const [isShareOpen, setIsShareOpen] = useState(false);
 
   const primaryColor = company?.primary_color || '#2563eb';
-  const currency = analysis?.currency || '€';
-  const tax1 = analysis?.tax1 || { name: 'TVA', rate: analysis?.vat_rate ?? 10 };
+  const currency = company?.currency || analysis?.currency || 'EUR';
+  const tax1 = analysis?.tax1 || { name: company?.tax_label || 'TVA', rate: analysis?.vat_rate ?? 10 };
   const tax2 = analysis?.tax2 || null;
 
   // Helper de conversion numérique sécurisée anti-NaN
@@ -253,7 +253,7 @@ export default function ReportView({
               </div>
               <div className="text-[10px] text-slate-400 mt-1 flex flex-wrap gap-x-3">
                 {company?.siret && <span>SIRET : {company.siret}</span>}
-                {company?.vat_number && <span>TVA : {company.vat_number}</span>}
+                {company?.vat_number && <span>{company?.tax_label || 'TVA'} : {company.vat_number}</span>}
               </div>
             </div>
           </div>
@@ -501,7 +501,7 @@ export default function ReportView({
           <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-slate-500">
             <span className="font-semibold text-slate-700">{company?.company_name || 'Entreprise BTP'}</span>
             {company?.siret && <span>• SIRET : {company.siret}</span>}
-            {company?.vat_number && <span>• N° TVA : {company.vat_number}</span>}
+            {company?.vat_number && <span>• N° {company?.tax_label || 'TVA'} : {company.vat_number}</span>}
             {company?.insurance_name && (
               <span className="flex items-center gap-1 text-emerald-700">
                 <ShieldCheck className="w-3 h-3" />
