@@ -60,7 +60,6 @@ interface Note {
 }
 
 interface CompanySettings {
-  id?: string;
   company_name?: string;
   contact_name?: string;
   phone?: string;
@@ -73,10 +72,13 @@ interface CompanySettings {
   insurance_name?: string;
   insurance_policy?: string;
   insurance_coverage?: string;
-  footer_notes?: string;
   primary_color?: string;
-  show_blixxor_badge?: boolean;
   logo_url?: string;
+  show_blixxor_badge?: boolean;
+  footer_notes?: string;
+  currency?: string;
+  tax_label?: string;
+  country_code?: string;
 }
 
 interface ReportViewProps {

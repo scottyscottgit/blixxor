@@ -3,16 +3,18 @@
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { 
-  Search, 
-  Plus, 
-  MapPin, 
-  Calendar, 
-  User, 
-  ChevronRight, 
-  Building2, 
-  AlertCircle, 
-  Send
+import {
+  Search,
+  Plus,
+  MapPin,
+  Calendar,
+  User,
+  ChevronRight,
+  Building2,
+  AlertCircle,
+  Send,
+  Clock,
+  Sparkles
 } from "lucide-react";
 
 export interface ProjectItem {
@@ -38,33 +40,49 @@ const STATUS_FILTERS = [
   { key: "quote_sent", label: "Devis envoyé" },
   { key: "in_progress", label: "En cours" },
   { key: "completed", label: "Terminé" },
+  { key: "lost", label: "Sans suite" },
 ];
 
-// Normalisation des statuts (si un ancien statut comme "active" existe, il devient "visit")
 const normalizeStatus = (status?: string | null): string => {
-  if (status === "quote_sent" || status === "in_progress" || status === "completed") {
-    return status;
+  if (["quote_sent", "in_progress", "completed", "lost"].includes(status || "")) {
+    return status!;
   }
   return "visit";
+};
+
+// Formateur de téléphone international pour WhatsApp
+const formatWhatsAppPhone = (phone?: string | null): string => {
+  if (!phone) return "";
+  const cleaned = phone.replace(/[\s.-]/g, "");
+  if (cleaned.startsWith("+")) return cleaned.replace("+", "");
+  if (cleaned.startsWith("0")) return "33" + cleaned.slice(1);
+  return cleaned;
 };
 
 export default function DashboardClient({ initialProjects }: DashboardClientProps) {
   const [search, setSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
 
-  // Détection des devis à relancer (J+3 sans réponse)
+  // Détection et tri des devis à relancer (J+3 et plus)
   const followupAlerts = useMemo(() => {
-    const now = new Date().getTime();
+    const now = Date.now();
     const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
 
-    return initialProjects.filter((p) => {
-      if (normalizeStatus(p.status) !== "quote_sent" || !p.quote_sent_at) return false;
-      const sentTime = new Date(p.quote_sent_at).getTime();
-      return now - sentTime >= threeDaysMs;
-    });
+    return initialProjects
+      .filter((p) => {
+        if (normalizeStatus(p.status) !== "quote_sent" || !p.quote_sent_at) return false;
+        const sentTime = new Date(p.quote_sent_at).getTime();
+        return now - sentTime >= threeDaysMs;
+      })
+      .map((p) => {
+        const sentTime = new Date(p.quote_sent_at!).getTime();
+        const daysElapsed = Math.floor((now - sentTime) / (24 * 60 * 60 * 1000));
+        return { ...p, daysElapsed };
+      })
+      .sort((a, b) => b.daysElapsed - a.daysElapsed);
   }, [initialProjects]);
 
-  // Filtrage combiné recherche + statut normalisé
+  // Filtrage combiné recherche + statut
   const filteredProjects = useMemo(() => {
     return initialProjects.filter((p) => {
       const title = (p.title || p.name || "").toLowerCase();
@@ -80,7 +98,7 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
     });
   }, [initialProjects, search, selectedStatus]);
 
-  // Compteurs par statut normalisé
+  // Compteurs par statut
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: initialProjects.length };
     initialProjects.forEach((p) => {
@@ -94,11 +112,13 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
     const status = normalizeStatus(rawStatus);
     switch (status) {
       case "quote_sent":
-        return <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">Devis envoyé</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-violet-500/10 text-violet-400 border border-violet-500/20">Devis envoyé</span>;
       case "in_progress":
-        return <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">En cours</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-fuchsia-500/10 text-fuchsia-400 border border-fuchsia-500/20">En cours</span>;
       case "completed":
-        return <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-500/10 text-zinc-400 border border-zinc-500/20">Terminé</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Terminé</span>;
+      case "lost":
+        return <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-500/10 text-zinc-400 border border-zinc-500/20">Sans suite</span>;
       case "visit":
       default:
         return <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">À visiter</span>;
@@ -108,11 +128,9 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 p-4 sm:p-6 md:p-8">
       <div className="max-w-4xl mx-auto space-y-6">
-
-        {/* Top Header : Vrai Logo Blixxor Vice City + Actions */}
+        {/* Header Vice City */}
         <header className="flex items-center justify-between gap-4 pb-4 border-b border-zinc-900">
           <div className="flex items-center gap-3">
-            {/* Logo officiel Blixxor généré au Level 4 */}
             <div className="relative w-11 h-11 rounded-2xl overflow-hidden shadow-lg shadow-fuchsia-500/25 border border-fuchsia-500/30 flex-shrink-0">
               <Image
                 src="/icons/icon-192x192.png"
@@ -126,11 +144,11 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
             <div>
               <h1 className="text-xl font-extrabold tracking-tight text-white flex items-center gap-2">
                 BLIXXOR
-                <span className="text-[10px] px-2 py-0.5 rounded-md bg-fuchsia-500/10 border border-fuchsia-500/20 text-fuchsia-400 font-semibold uppercase tracking-wider">
-                  Artisan Pro
+                <span className="text-[10px] px-2 py-0.5 rounded-md bg-fuchsia-500/10 border border-fuchsia-500/20 text-fuchsia-400 font-semibold uppercase tracking-wider flex items-center gap-1">
+                  <Sparkles className="w-2.5 h-2.5" /> Artisan Pro
                 </span>
               </h1>
-              <p className="text-xs text-zinc-400">Cockpit & Pilotage de vos chantiers</p>
+              <p className="text-xs text-zinc-400">Cockpit commercial & chantiers</p>
             </div>
           </div>
 
@@ -152,48 +170,61 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
           </div>
         </header>
 
-        {/* Alerte Relance J+3 (affichée uniquement s'il y a des devis en attente) */}
+        {/* Bannière Alerte Relance Proactive J+3 */}
         {followupAlerts.length > 0 && (
-          <div className="p-4 bg-gradient-to-r from-fuchsia-950/60 via-purple-950/40 to-zinc-900 border border-fuchsia-500/30 rounded-2xl shadow-xl space-y-3 backdrop-blur-md">
-            <div className="flex items-center gap-2 text-fuchsia-400 text-xs font-bold uppercase tracking-wider">
-              <AlertCircle className="w-4 h-4" />
-              <span>Priorité commerciale : {followupAlerts.length} devis à relancer (J+3)</span>
+          <div className="p-4 bg-gradient-to-r from-fuchsia-950/70 via-purple-950/50 to-zinc-900 border border-fuchsia-500/40 rounded-3xl shadow-xl shadow-fuchsia-500/5 space-y-3 backdrop-blur-md animate-in fade-in">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-fuchsia-400 text-xs font-bold uppercase tracking-wider">
+                <AlertCircle className="w-4 h-4 text-fuchsia-400 animate-pulse" />
+                <span>{followupAlerts.length} devis à relancer sans tarder</span>
+              </div>
+              <span className="text-[10px] bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/30 px-2 py-0.5 rounded-full font-bold">
+                J+3 Proactif
+              </span>
             </div>
-            <p className="text-xs text-zinc-300">
-              Ces clients ont reçu votre devis il y a plus de 3 jours. Relancez-les en 1 clic sur WhatsApp avant qu'ils ne signent ailleurs !
+
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Ces clients ont reçu leur devis il y a plus de 3 jours. Une simple relance polie augmente le taux de signature de <strong className="text-fuchsia-300">+40%</strong>.
             </p>
+
             <div className="space-y-2 pt-1">
               {followupAlerts.map((proj) => {
-                const clientTitle = proj.client_name ? `M./Mme ${proj.client_name}` : "votre client";
-                const phoneClean = (proj.client_phone || "").replace(/\s+/g, "");
+                const clientGreeting = proj.client_name ? `Bonjour ${proj.client_name}` : "Bonjour";
+                const phoneClean = formatWhatsAppPhone(proj.client_phone);
                 const msg = encodeURIComponent(
-                  `Bonjour ${clientTitle}, je me permets de revenir vers vous concernant le devis pour le chantier "${proj.title || proj.name}". Avez-vous eu le temps d'en prendre connaissance ? Restant à votre disposition si vous avez des questions.`
+                  `${clientGreeting},\n\nJe reviens vers vous pour savoir si vous avez pu consulter notre devis estimatif concernant les travaux "${proj.title || proj.name}".\n\nRestant à votre entière disposition pour échanger sur les détails ou planifier les dates de réalisation.\n\nBien cordialement.`
                 );
                 const waUrl = phoneClean
-                  ? `https://wa.me/${phoneClean.startsWith("0") ? "33" + phoneClean.slice(1) : phoneClean}?text=${msg}`
+                  ? `https://wa.me/${phoneClean}?text=${msg}`
                   : `https://wa.me/?text=${msg}`;
 
                 return (
                   <div
                     key={proj.id}
-                    className="flex flex-wrap items-center justify-between gap-3 p-3 bg-zinc-900/90 border border-fuchsia-500/20 rounded-xl"
+                    className="flex flex-wrap items-center justify-between gap-3 p-3 bg-zinc-900/90 border border-fuchsia-500/20 rounded-2xl hover:border-fuchsia-500/40 transition"
                   >
-                    <div>
-                      <div className="text-sm font-bold text-white">
-                        {proj.title || proj.name}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-white truncate">
+                          {proj.title || proj.name}
+                        </span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-400 border border-amber-500/20 font-bold flex items-center gap-1">
+                          <Clock className="w-2.5 h-2.5" /> J+{proj.daysElapsed}
+                        </span>
                       </div>
                       <div className="text-xs text-zinc-400">
-                        Client : {proj.client_name || "Non renseigné"}
+                        Client : {proj.client_name || "Non renseigné"} {proj.client_phone ? `(${proj.client_phone})` : ""}
                       </div>
                     </div>
+
                     <a
                       href={waUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md transition"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-600/20 transition active:scale-95"
                     >
                       <Send className="w-3.5 h-3.5" />
-                      Relancer WhatsApp
+                      <span>Relancer WhatsApp</span>
                     </a>
                   </div>
                 );
@@ -207,7 +238,7 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
           <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            placeholder="Rechercher par nom de chantier, client ou ville..."
+            placeholder="Rechercher par nom de chantier, client ou adresse..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-10 pr-4 py-2.5 bg-zinc-900/90 border border-zinc-800 focus:border-fuchsia-500/60 rounded-xl text-xs md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-fuchsia-500/20 transition shadow-inner"
@@ -224,7 +255,7 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
                 key={tab.key}
                 type="button"
                 onClick={() => setSelectedStatus(tab.key)}
-                className={`px-3.5 py-1.5 rounded-xl font-semibold transition-all whitespace-nowrap flex items-center gap-1.5 ${
+                className={`px-3.5 py-1.5 rounded-xl font-semibold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
                   active
                     ? "bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-md shadow-fuchsia-600/25 scale-[1.02]"
                     : "bg-zinc-900/80 text-zinc-400 border border-zinc-800 hover:bg-zinc-850 hover:text-zinc-200"
@@ -249,7 +280,7 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
             <div className="p-12 text-center bg-zinc-900/40 border border-zinc-800/60 rounded-2xl space-y-2">
               <p className="text-sm font-medium text-zinc-400">Aucun chantier trouvé</p>
               <p className="text-xs text-zinc-500">
-                Essayez d'ajuster votre recherche ou vos filtres.
+                Ajustez vos filtres ou créez votre premier chantier.
               </p>
             </div>
           ) : (
@@ -267,7 +298,6 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
                       </span>
                       {getStatusBadge(project.status)}
                     </div>
-
                     <div className="flex flex-wrap items-center gap-y-1 gap-x-4 text-xs text-zinc-400">
                       {project.client_name && (
                         <span className="flex items-center gap-1 text-zinc-300 font-medium">
@@ -287,7 +317,6 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
                       </span>
                     </div>
                   </div>
-
                   <div className="w-8 h-8 rounded-xl bg-zinc-800/60 group-hover:bg-fuchsia-600/20 border border-zinc-700/50 group-hover:border-fuchsia-500/30 flex items-center justify-center text-zinc-400 group-hover:text-fuchsia-300 flex-shrink-0 transition">
                     <ChevronRight className="w-4 h-4 transition group-hover:translate-x-0.5" />
                   </div>
@@ -296,7 +325,6 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
             ))
           )}
         </div>
-
       </div>
     </div>
   );
