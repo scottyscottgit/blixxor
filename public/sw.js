@@ -1,18 +1,6 @@
-const CACHE_NAME = 'blixxor-cache-v1';
-const OFFLINE_URLS = [
-  '/',
-  '/manifest.webmanifest',
-  '/icons/icon-192x192.png',
-  '/icons/icon-512x512.png',
-  '/icons/apple-touch-icon.png'
-];
+const CACHE_NAME = 'blixxor-cache-v5';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(OFFLINE_URLS);
-    })
-  );
   self.skipWaiting();
 });
 
@@ -20,11 +8,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((cacheNames) => {
       return Promise.all(
-        cacheNames.map((name) => {
-          if (name !== CACHE_NAME) {
-            return caches.delete(name);
-          }
-        })
+        cacheNames.map((name) => caches.delete(name))
       );
     })
   );
@@ -34,17 +18,27 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 
-  // On ignore les requêtes non-GET et les requêtes d'authentification / API critiques
-  if (request.method !== 'GET' || request.url.includes('/api/auth')) {
+  // On ignore uniquement les WebSockets, HMR Dev et Supabase
+  if (
+    request.method !== 'GET' ||
+    !request.url.startsWith('http') ||
+    request.headers.get('range') ||
+    request.destination === 'audio' ||
+    request.destination === 'video' ||
+    request.url.endsWith('.webm') ||
+    request.url.includes('/api/') ||
+    request.url.includes('supabase.co') ||
+    request.url.includes('webpack-hmr') ||
+    request.url.includes('turbopack')
+  ) {
     return;
   }
 
-  // Pour les pages et assets : Réseau en priorité, secours sur le cache si hors-ligne
+  // Réseau d'abord, secours sur le cache si hors-ligne
   event.respondWith(
     fetch(request)
       .then((response) => {
-        // Si réponse valide, on met en cache une copie
-        if (response && response.status === 200 && response.type === 'basic') {
+        if (response && response.status === 200) {
           const responseToCache = response.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(request, responseToCache);
@@ -53,15 +47,14 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(async () => {
-        // En cas de panne réseau (zone blanche), on sert la version en cache
-        const cachedResponse = await caches.match(request);
-        if (cachedResponse) {
-          return cachedResponse;
-        }
-        // Fallback sur la page d'accueil si navigation
-        if (request.mode === 'navigate') {
-          return caches.match('/');
-        }
+        // Recherche dans le cache en ignorant les paramètres (?projectId=...)
+        const cached = await caches.match(request, { ignoreSearch: true });
+        if (cached) return cached;
+
+        return new Response('Contenu indisponible hors-ligne', {
+          status: 503,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        });
       })
   );
 });

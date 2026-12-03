@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowLeft, Calendar, MapPin, FileText, Sparkles, Mic, Camera } from "lucide-react";
 import MediaCard from "./MediaCard";
 import ProjectStatusHeader from "@/components/ProjectStatusHeader";
+import { PendingOfflineMedia } from "@/components/PendingOfflineMedia";
 
 export const dynamic = "force-dynamic";
 
@@ -67,7 +68,7 @@ export default async function ProjectDetailPage({ params }: PageProps) {
 
         {/* En-tête du chantier */}
         <div className="space-y-1">
-        <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">
+          <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">
             {project.title || project.name || "Chantier sans titre"}
           </h1>
           <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400">
@@ -132,6 +133,9 @@ export default async function ProjectDetailPage({ params }: PageProps) {
 
         {/* Liste des notes vocales et photos capturées */}
         <div className="space-y-3">
+          {/* Éléments stockés hors-ligne en attente de synchro */}
+          <PendingOfflineMedia projectId={project.id} />
+
           <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-400">
             Éléments capturés sur le terrain ({mediaItems?.length || 0})
           </h2>

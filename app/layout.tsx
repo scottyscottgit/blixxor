@@ -1,6 +1,8 @@
 ﻿import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import RegisterServiceWorker from "@/components/RegisterServiceWorker";
+import { OfflineSyncWrapper } from "@/components/OfflineSyncWrapper";
+
 export const viewport: Viewport = {
   themeColor: "#2563eb",
   width: "device-width",
@@ -28,8 +30,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="fr">
-          <body className="antialiased bg-slate-50 text-slate-900">
+      <body className="antialiased bg-slate-50 text-slate-900">
         <RegisterServiceWorker />
+        <OfflineSyncWrapper />
         {children}
       </body>
     </html>
