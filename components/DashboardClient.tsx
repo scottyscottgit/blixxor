@@ -1,8 +1,10 @@
+﻿// components/DashboardClient.tsx
 "use client";
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import {
   Search,
   Plus,
@@ -50,7 +52,6 @@ const normalizeStatus = (status?: string | null): string => {
   return "visit";
 };
 
-// Formateur de téléphone international pour WhatsApp
 const formatWhatsAppPhone = (phone?: string | null): string => {
   if (!phone) return "";
   const cleaned = phone.replace(/[\s.-]/g, "");
@@ -60,14 +61,13 @@ const formatWhatsAppPhone = (phone?: string | null): string => {
 };
 
 export default function DashboardClient({ initialProjects }: DashboardClientProps) {
+  const router = useRouter();
   const [search, setSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
 
-  // Détection et tri des devis à relancer (J+3 et plus)
   const followupAlerts = useMemo(() => {
     const now = Date.now();
     const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
-
     return initialProjects
       .filter((p) => {
         if (normalizeStatus(p.status) !== "quote_sent" || !p.quote_sent_at) return false;
@@ -82,23 +82,19 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
       .sort((a, b) => b.daysElapsed - a.daysElapsed);
   }, [initialProjects]);
 
-  // Filtrage combiné recherche + statut
   const filteredProjects = useMemo(() => {
     return initialProjects.filter((p) => {
       const title = (p.title || p.name || "").toLowerCase();
       const address = (p.address || "").toLowerCase();
       const client = (p.client_name || "").toLowerCase();
       const query = search.toLowerCase();
-
       const matchesSearch = title.includes(query) || address.includes(query) || client.includes(query);
       const projStatus = normalizeStatus(p.status);
       const matchesStatus = selectedStatus === "all" ? true : projStatus === selectedStatus;
-
       return matchesSearch && matchesStatus;
     });
   }, [initialProjects, search, selectedStatus]);
 
-  // Compteurs par statut
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: initialProjects.length };
     initialProjects.forEach((p) => {
@@ -107,6 +103,13 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
     });
     return c;
   }, [initialProjects]);
+
+  const handleProjectClick = (e: React.MouseEvent<HTMLAnchorElement>, projectId: string) => {
+    if (typeof window !== "undefined" && !navigator.onLine) {
+      e.preventDefault();
+      router.push("/offline");
+    }
+  };
 
   const getStatusBadge = (rawStatus?: string | null) => {
     const status = normalizeStatus(rawStatus);
@@ -288,6 +291,7 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
               <Link
                 key={project.id}
                 href={`/projects/${project.id}`}
+                onClick={(e) => handleProjectClick(e, project.id)}
                 className="group block p-4 bg-zinc-900/80 hover:bg-zinc-900 border border-zinc-800/80 hover:border-fuchsia-500/40 rounded-2xl transition duration-200 shadow-lg hover:shadow-fuchsia-500/5"
               >
                 <div className="flex items-center justify-between gap-4">
@@ -298,6 +302,7 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
                       </span>
                       {getStatusBadge(project.status)}
                     </div>
+
                     <div className="flex flex-wrap items-center gap-y-1 gap-x-4 text-xs text-zinc-400">
                       {project.client_name && (
                         <span className="flex items-center gap-1 text-zinc-300 font-medium">
@@ -317,6 +322,7 @@ export default function DashboardClient({ initialProjects }: DashboardClientProp
                       </span>
                     </div>
                   </div>
+
                   <div className="w-8 h-8 rounded-xl bg-zinc-800/60 group-hover:bg-fuchsia-600/20 border border-zinc-700/50 group-hover:border-fuchsia-500/30 flex items-center justify-center text-zinc-400 group-hover:text-fuchsia-300 flex-shrink-0 transition">
                     <ChevronRight className="w-4 h-4 transition group-hover:translate-x-0.5" />
                   </div>

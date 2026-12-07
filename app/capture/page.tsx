@@ -3,9 +3,20 @@
 import { useState, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
-import { Camera, Mic, StopCircle, Check, ArrowLeft, Loader2, X, Sparkles, CheckCircle2, Plus } from "lucide-react";
-import Link from "next/link";
-import { saveMediaWithAutoTranscription } from "./actions";
+import { 
+  Camera, 
+  Mic, 
+  StopCircle, 
+  Check, 
+  ArrowLeft, 
+  Loader2, 
+  X, 
+  Sparkles, 
+  CheckCircle2, 
+  Plus, 
+  PenLine 
+} from "lucide-react";
+import { saveMediaWithAutoTranscription, saveTextNoteAction } from "./actions";
 import { queueOfflineItem } from "@/lib/offline-db";
 
 function CaptureContent() {
@@ -14,8 +25,8 @@ function CaptureContent() {
   const projectId = searchParams.get("projectId");
   const initialMode = searchParams.get("mode");
 
-  const [activeMode, setActiveMode] = useState<"audio" | "photo">(
-    initialMode === "photo" ? "photo" : "audio"
+  const [activeMode, setActiveMode] = useState<"audio" | "photo" | "text">(
+    initialMode === "photo" ? "photo" : initialMode === "text" ? "text" : "audio"
   );
 
   const supabaseUrl =
@@ -29,6 +40,7 @@ function CaptureContent() {
   const [isRecording, setIsRecording] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [textContent, setTextContent] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadStep, setUploadStep] = useState<string>("");
   const [offlineSuccess, setOfflineSuccess] = useState(false);
@@ -80,10 +92,11 @@ function CaptureContent() {
       .forEach((track) => track.stop());
   };
 
-  // Réinitialiser pour une nouvelle capture
+  // Réinitialiser
   const handleResetForNewCapture = () => {
     setPreviewUrl(null);
     setFile(null);
+    setTextContent("");
     setOfflineSuccess(false);
     setUploading(false);
   };
@@ -101,12 +114,32 @@ function CaptureContent() {
       },
     });
 
-    // Afficher l'écran de confirmation sans forcer de navigation réseau
     setUploading(false);
     setOfflineSuccess(true);
   };
 
-  // Upload + Auto-Transcription IA (avec bascule automatique hors-ligne si besoin)
+  // Enregistrement de la note écrite
+  const handleSaveTextNote = async () => {
+    if (!textContent.trim() || !projectId) return;
+    setUploading(true);
+    setUploadStep("Enregistrement de la note écrite...");
+
+    try {
+      const res = await saveTextNoteAction(projectId, textContent);
+      if (!res.success) {
+        alert(res.error || "Erreur d'enregistrement.");
+        setUploading(false);
+        return;
+      }
+      router.push(`/projects/${projectId}`);
+      router.refresh();
+    } catch (err: any) {
+      alert(err?.message || "Erreur inattendue.");
+      setUploading(false);
+    }
+  };
+
+  // Upload + Auto-Transcription IA (Audio / Photo)
   const handleUpload = async () => {
     if (!file || !projectId) return;
     setUploading(true);
@@ -117,7 +150,6 @@ function CaptureContent() {
       ? "webm"
       : "jpg";
 
-    // 1. Si on est hors-ligne, on stocke directement dans IndexedDB
     if (typeof window !== "undefined" && !navigator.onLine) {
       await saveLocallyAndReturn(file, fileExt);
       return;
@@ -130,7 +162,6 @@ function CaptureContent() {
     try {
       const filePath = `${projectId}/${Date.now()}.${fileExt}`;
 
-      // 2. Upload dans le bucket Supabase
       const { error: uploadError } = await supabase.storage
         .from("project-media")
         .upload(filePath, file, {
@@ -145,7 +176,6 @@ function CaptureContent() {
         return;
       }
 
-      // 3. Transcription IA & Sauvegarde en base
       if (activeMode === "audio") {
         setUploadStep("Transcription de la voix par l'IA... ✨");
       }
@@ -162,7 +192,6 @@ function CaptureContent() {
         return;
       }
 
-      // 4. Succès direct en ligne -> Retour au chantier
       router.push(`/projects/${projectId}`);
       router.refresh();
     } catch (err: any) {
@@ -185,7 +214,7 @@ function CaptureContent() {
               Capture sécurisée en local !
             </h2>
             <p className="text-xs text-zinc-400 leading-relaxed">
-              Votre {activeMode === "audio" ? "note vocale" : "photo"} est bien stockée dans votre téléphone. Elle sera envoyée et transcrite automatiquement dès le retour de la 4G.
+              Votre capture est bien stockée dans votre téléphone. Elle sera envoyée et transcrite dès le retour de la 4G.
             </p>
           </div>
 
@@ -226,97 +255,152 @@ function CaptureContent() {
         <X className="w-6 h-6" />
       </button>
 
-      <div className="w-full max-w-md flex flex-col items-center gap-6">
+      <div className="w-full max-w-md flex flex-col items-center gap-5">
         <h1 className="text-xl font-bold tracking-wider uppercase text-zinc-200">
-          Capture {activeMode === "photo" ? "Photo" : "Vocale"}
+          {activeMode === "photo" && "Capture Photo"}
+          {activeMode === "audio" && "Capture Vocale"}
+          {activeMode === "text" && "Note Écrite"}
         </h1>
 
-        {/* Sélecteur rapide Vocal / Photo */}
+        {/* Sélecteur 3 modes : Vocal / Photo / Texte */}
         {!previewUrl && !isRecording && !uploading && (
-          <div className="grid grid-cols-2 gap-2 w-full p-1.5 bg-zinc-900 border border-zinc-800 rounded-2xl">
+          <div className="grid grid-cols-3 gap-1.5 w-full p-1.5 bg-zinc-900 border border-zinc-800 rounded-2xl">
             <button
               type="button"
               onClick={() => setActiveMode("audio")}
-              className={`py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
+              className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeMode === "audio"
                   ? "bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white shadow-md"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              <Mic className="w-4 h-4" />
-              Note vocale
+              <Mic className="w-3.5 h-3.5" />
+              <span>Vocal</span>
             </button>
+
             <button
               type="button"
               onClick={() => setActiveMode("photo")}
-              className={`py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
+              className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeMode === "photo"
                   ? "bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white shadow-md"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              <Camera className="w-4 h-4" />
-              Photo chantier
+              <Camera className="w-3.5 h-3.5" />
+              <span>Photo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveMode("text")}
+              className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                activeMode === "text"
+                  ? "bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white shadow-md"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              <PenLine className="w-3.5 h-3.5" />
+              <span>Écrit</span>
             </button>
           </div>
         )}
 
-        <div className="w-full aspect-square bg-zinc-900/90 rounded-3xl overflow-hidden flex items-center justify-center border-2 border-dashed border-zinc-700/80 shadow-2xl relative">
-          {!previewUrl ? (
-            activeMode === "photo" ? (
-              <label className="cursor-pointer flex flex-col items-center gap-4 p-8">
-                <div className="p-6 bg-gradient-to-tr from-fuchsia-600 to-violet-600 hover:from-fuchsia-500 hover:to-violet-500 rounded-full animate-pulse transition-all shadow-lg shadow-fuchsia-600/30">
-                  <Camera className="w-12 h-12 text-white" />
-                </div>
-                <span className="text-sm font-semibold text-zinc-300">
-                  Prendre une photo
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={handlePhotoCapture}
-                />
+        {/* ZONE DE SAISIE OU DE CAPTURE */}
+        {activeMode === "text" ? (
+          <div className="w-full space-y-4">
+            <div className="w-full bg-zinc-900/90 rounded-3xl p-5 border border-zinc-800 shadow-2xl space-y-3">
+              <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
+                <PenLine className="w-4 h-4 text-fuchsia-400" />
+                Notes & détails de visite
               </label>
-            ) : (
-              <button
-                type="button"
-                onClick={isRecording ? stopRecording : startRecording}
-                className={`p-10 rounded-full transition-all shadow-2xl active:scale-95 cursor-pointer ${
-                  isRecording
-                    ? "bg-red-500 animate-pulse ring-8 ring-red-500/30"
-                    : "bg-gradient-to-tr from-fuchsia-600 to-violet-600 hover:from-fuchsia-500 hover:to-violet-500 shadow-fuchsia-600/30"
-                }`}
-              >
-                {isRecording ? (
-                  <StopCircle className="w-16 h-16 text-white" />
-                ) : (
-                  <Mic className="w-16 h-16 text-white" />
-                )}
-              </button>
-            )
-          ) : (
-            <div className="relative w-full h-full flex flex-col items-center justify-center p-4">
-              {activeMode === "photo" ? (
-                <img
-                  src={previewUrl}
-                  alt="Aperçu"
-                  className="w-full h-full object-cover rounded-2xl"
-                />
-              ) : (
-                <div className="w-full px-4 flex flex-col items-center gap-4">
-                  <div className="w-16 h-16 rounded-full bg-fuchsia-500/20 text-fuchsia-400 flex items-center justify-center border border-fuchsia-500/30">
-                    <Mic className="w-8 h-8" />
-                  </div>
-                  <audio src={previewUrl} controls className="w-full" />
-                </div>
-              )}
+              <textarea
+                value={textContent}
+                onChange={(e) => setTextContent(e.target.value)}
+                rows={9}
+                placeholder="Décrivez les travaux, cotes, contraintes, matériaux ou collez le compte-rendu ici... LLaMA 3 s'occupera du chiffrage."
+                className="w-full bg-zinc-950 border border-zinc-700 focus:border-fuchsia-500 rounded-2xl p-4 text-xs md:text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-fuchsia-500/20 leading-relaxed resize-none"
+              />
             </div>
-          )}
-        </div>
 
-        {previewUrl && !uploading && (
+            <button
+              type="button"
+              onClick={handleSaveTextNote}
+              disabled={uploading || !textContent.trim()}
+              className="w-full py-4 bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white hover:from-fuchsia-500 hover:to-violet-500 active:scale-95 rounded-2xl font-bold flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-600/30 transition-all cursor-pointer disabled:opacity-50"
+            >
+              {uploading ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <span>Enregistrement...</span>
+                </>
+              ) : (
+                <>
+                  <Check className="w-5 h-5" />
+                  <span>Enregistrer la note terrain</span>
+                </>
+              )}
+            </button>
+          </div>
+        ) : (
+          <div className="w-full aspect-square bg-zinc-900/90 rounded-3xl overflow-hidden flex items-center justify-center border-2 border-dashed border-zinc-700/80 shadow-2xl relative">
+            {!previewUrl ? (
+              activeMode === "photo" ? (
+                <label className="cursor-pointer flex flex-col items-center gap-4 p-8">
+                  <div className="p-6 bg-gradient-to-tr from-fuchsia-600 to-violet-600 hover:from-fuchsia-500 hover:to-violet-500 rounded-full animate-pulse transition-all shadow-lg shadow-fuchsia-600/30">
+                    <Camera className="w-12 h-12 text-white" />
+                  </div>
+                  <span className="text-sm font-semibold text-zinc-300">
+                    Prendre une photo
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={handlePhotoCapture}
+                  />
+                </label>
+              ) : (
+                <button
+                  type="button"
+                  onClick={isRecording ? stopRecording : startRecording}
+                  className={`p-10 rounded-full transition-all shadow-2xl active:scale-95 cursor-pointer ${
+                    isRecording
+                      ? "bg-red-500 animate-pulse ring-8 ring-red-500/30"
+                      : "bg-gradient-to-tr from-fuchsia-600 to-violet-600 hover:from-fuchsia-500 hover:to-violet-500 shadow-fuchsia-600/30"
+                  }`}
+                >
+                  {isRecording ? (
+                    <StopCircle className="w-16 h-16 text-white" />
+                  ) : (
+                    <Mic className="w-16 h-16 text-white" />
+                  )}
+                </button>
+              )
+            ) : (
+              <div className="relative w-full h-full flex flex-col items-center justify-center p-4">
+                {activeMode === "photo" ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={previewUrl}
+                    alt="Aperçu"
+                    className="w-full h-full object-cover rounded-2xl"
+                  />
+                ) : (
+                  <div className="w-full px-4 flex flex-col items-center gap-4">
+                    <div className="w-16 h-16 rounded-full bg-fuchsia-500/20 text-fuchsia-400 flex items-center justify-center border border-fuchsia-500/30">
+                      <Mic className="w-8 h-8" />
+                    </div>
+                    <audio src={previewUrl} controls className="w-full" />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {previewUrl && activeMode !== "text" && !uploading && (
           <div className="flex gap-4 w-full">
             <button
               type="button"
@@ -338,7 +422,7 @@ function CaptureContent() {
           </div>
         )}
 
-        {uploading && (
+        {uploading && activeMode !== "text" && (
           <div className="flex flex-col items-center gap-3 bg-zinc-900/95 px-6 py-4 rounded-2xl border border-zinc-700 shadow-2xl">
             <div className="flex items-center gap-2 text-fuchsia-400">
               <Loader2 className="w-6 h-6 animate-spin" />

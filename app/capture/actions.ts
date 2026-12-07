@@ -61,3 +61,20 @@ export async function saveMediaWithAutoTranscription(
     return { success: false, error: error?.message || "Erreur lors de l'enregistrement" };
   }
 }
+export async function saveTextNoteAction(projectId: string, content: string) {
+  try {
+    const supabase = await createClient();
+    const { error: dbError } = await supabase.from("media").insert({
+      project_id: projectId,
+      type: "text",
+      url: "",
+      comment: content.trim(),
+    });
+
+    if (dbError) throw new Error(dbError.message);
+    return { success: true };
+  } catch (error: any) {
+    console.error("Erreur saveTextNoteAction:", error);
+    return { success: false, error: error?.message || "Erreur lors de l'enregistrement de la note" };
+  }
+}

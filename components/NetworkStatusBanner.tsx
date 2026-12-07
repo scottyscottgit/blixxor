@@ -1,7 +1,9 @@
+﻿// components/NetworkStatusBanner.tsx
 'use client';
 
 import React from 'react';
-import { WifiOff, RefreshCw, CheckCircle2, AlertTriangle } from 'lucide-react';
+import Link from 'next/link';
+import { WifiOff, RefreshCw, CheckCircle2, AlertTriangle, ArrowRight, HardDrive } from 'lucide-react';
 import { useNetworkStatus } from '@/lib/hooks/useNetworkStatus';
 
 interface NetworkStatusBannerProps {
@@ -11,7 +13,7 @@ interface NetworkStatusBannerProps {
 export function NetworkStatusBanner({ onManualSync }: NetworkStatusBannerProps) {
   const { isOnline, pendingCount, isSyncing } = useNetworkStatus();
 
-  // Ne rien afficher si tout est en ligne et 0 élément en attente
+  // Ne rien afficher si connecté et 0 élément en attente
   if (isOnline && pendingCount === 0 && !isSyncing) {
     return null;
   }
@@ -33,7 +35,7 @@ export function NetworkStatusBanner({ onManualSync }: NetworkStatusBannerProps) 
           : '#10b981',
       }}
     >
-      <div className="max-w-5xl mx-auto flex items-center justify-between gap-3 text-xs md:text-sm">
+      <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs md:text-sm">
         {/* Statut Hors-ligne */}
         {!isOnline ? (
           <div className="flex items-center gap-2 text-amber-400 font-medium">
@@ -43,7 +45,7 @@ export function NetworkStatusBanner({ onManualSync }: NetworkStatusBannerProps) 
             <div>
               <span className="font-semibold tracking-wide">MODE SOUS-SOL (HORS-LIGNE)</span>
               <p className="text-[11px] text-amber-300/80 hidden sm:block">
-                Vos enregistrements et photos sont sécurisés localement.
+                Consultation locale active • Vos nouvelles captures sont sauvegardées sur l&apos;appareil.
               </p>
             </div>
           </div>
@@ -54,26 +56,37 @@ export function NetworkStatusBanner({ onManualSync }: NetworkStatusBannerProps) 
             <span>Synchronisation des données chantiers en cours...</span>
           </div>
         ) : (
-          /* Statut Reconnecté avec éléments en attente */
+          /* Statut Reconnecté */
           <div className="flex items-center gap-2 text-emerald-400 font-medium">
             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
             <span>Réseau rétabli — Prêt à synchroniser</span>
           </div>
         )}
 
-        {/* Compteur & Action */}
+        {/* Actions & Raccourcis */}
         <div className="flex items-center gap-2">
+          {!isOnline && (
+            <Link
+              href="/offline"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs shadow-md transition active:scale-95"
+            >
+              <HardDrive className="w-3.5 h-3.5" />
+              <span>Ouvrir l&apos;espace hors-ligne</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          )}
+
           {pendingCount > 0 && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-zinc-900 border border-zinc-700 text-zinc-200">
               <AlertTriangle className="w-3 h-3 text-amber-400" />
-              {pendingCount} en attente
+              {pendingCount} capture{pendingCount > 1 ? 's' : ''} en attente
             </span>
           )}
 
           {isOnline && pendingCount > 0 && onManualSync && !isSyncing && (
             <button
               onClick={onManualSync}
-              className="px-3 py-1 rounded-lg text-xs font-semibold bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white hover:from-fuchsia-500 hover:to-violet-500 shadow-sm transition-transform active:scale-95 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white hover:from-fuchsia-500 hover:to-violet-500 shadow-sm transition-transform active:scale-95 cursor-pointer"
             >
               Synchroniser
             </button>

@@ -2,19 +2,20 @@
 import "./globals.css";
 import RegisterServiceWorker from "@/components/RegisterServiceWorker";
 import { OfflineSyncWrapper } from "@/components/OfflineSyncWrapper";
+import OfflineCacheHydrator from "@/components/OfflineCacheHydrator";
 
 export const viewport: Viewport = {
-  themeColor: "#2563eb",
+  themeColor: "#09090b",
   width: "device-width",
   initialScale: 1,
 };
 
 export const metadata: Metadata = {
-  title: "Blixxor",
-  description: "Application mobile de suivi de chantier",
+  title: "Blixxor - Chiffrage & Devis BTP Chantier",
+  description: "Application mobile de suivi et chiffrage ultra-rapide de chantier",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "Blixxor",
   },
   icons: {
@@ -29,10 +30,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="fr">
-      <body className="antialiased bg-slate-50 text-slate-900">
+    <html lang="fr" className="dark">
+      <body className="antialiased bg-zinc-950 text-zinc-100 min-h-screen">
         <RegisterServiceWorker />
         <OfflineSyncWrapper />
+        <OfflineCacheHydrator />
         {children}
       </body>
     </html>

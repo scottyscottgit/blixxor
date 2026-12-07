@@ -1,16 +1,36 @@
 ﻿'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Printer, Building2, ShieldCheck, CheckSquare, Square, FileText, Share2 } from 'lucide-react';
+import { 
+  ArrowLeft, 
+  Printer, 
+  Building2, 
+  ShieldCheck, 
+  CheckSquare, 
+  Square, 
+  FileText, 
+  Share2, 
+  Clock, 
+  Hammer, 
+  Package,
+  Download,
+  Loader2
+} from 'lucide-react';
 import ShareModal from './ShareModal';
+import jsPDF from 'jspdf';
+import html2canvas from 'html2canvas-pro';
 
 interface Task {
-  description: string;
+  description?: string;
+  label?: string;
   quantity: number | null;
   unit: string;
   unit_price?: number;
+  labor_price?: number;
+  material_price?: number;
+  estimated_hours?: number;
   notes?: string;
 }
 
@@ -100,13 +120,15 @@ export default function ReportView({
   const paramType = searchParams.get('type') as 'internal' | 'visit' | 'quote' | null;
   const [docType, setDocType] = useState<'internal' | 'visit' | 'quote'>(paramType || initialDocType);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const reportRef = useRef<HTMLDivElement>(null);
 
-  const primaryColor = company?.primary_color || '#2563eb';
+  const primaryColor = company?.primary_color || '#d946ef';
   const currency = company?.currency || analysis?.currency || 'EUR';
   const tax1 = analysis?.tax1 || { name: company?.tax_label || 'TVA', rate: analysis?.vat_rate ?? 10 };
   const tax2 = analysis?.tax2 || null;
 
-  // Helper de conversion numérique sécurisée anti-NaN
+  // Helper conversion numérique sécurisée anti-NaN
   const parseNum = (v: unknown): number => {
     if (typeof v === 'number' && !isNaN(v)) return v;
     if (typeof v === 'string') {
@@ -116,20 +138,81 @@ export default function ReportView({
     return 0;
   };
 
-  // Calculs financiers
-  const totalHT = (analysis?.lots || []).reduce((sum, lot) => {
-    return (
-      sum +
-      (lot.tasks || []).reduce((tSum, t) => {
-        return tSum + parseNum(t.quantity) * parseNum(t.unit_price);
-      }, 0)
-    );
-  }, 0);
+  // Calculs financiers & totaux métier
+  let totalHT = 0;
+  let totalLaborHT = 0;
+  let totalMaterialHT = 0;
+  let totalEstimatedHours = 0;
+
+  (analysis?.lots || []).forEach((lot) => {
+    (lot.tasks || []).forEach((t) => {
+      const q = parseNum(t.quantity);
+      const labor = parseNum(t.labor_price);
+      const material = parseNum(t.material_price);
+      const unitP = parseNum(t.unit_price) || (labor + material);
+
+      totalHT += (q > 0 ? q * unitP : 0);
+      totalLaborHT += (q > 0 ? q * labor : labor);
+      totalMaterialHT += (q > 0 ? q * material : material);
+      totalEstimatedHours += parseNum(t.estimated_hours);
+    });
+  });
 
   const tax1Amount = (totalHT * (tax1?.rate || 0)) / 100;
   const tax2Amount = tax2 ? (totalHT * tax2.rate) / 100 : 0;
   const totalTTC = totalHT + tax1Amount + tax2Amount;
   const deposit30 = totalTTC * 0.3;
+
+  // Export PDF Pro Haute Définition multi-pages
+  const handleDownloadPdf = async () => {
+    if (!reportRef.current) return;
+    setIsExportingPdf(true);
+
+    try {
+      const docPrefix = {
+        internal: 'Fiche_Interne',
+        visit: 'Rapport_Visite',
+        quote: 'Devis',
+      }[docType];
+
+      const cleanProjectName = (project.name || 'Projet').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const filename = `${docPrefix}_${cleanProjectName}.pdf`;
+
+      const canvas = await html2canvas(reportRef.current, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+      });
+
+      const imgData = canvas.toDataURL('image/jpeg', 0.95);
+      const pdf = new jsPDF('p', 'mm', 'a4');
+      const pdfWidth = 210;
+      const pageHeight = 297;
+      const margin = 8;
+      const imgWidth = pdfWidth - (margin * 2);
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      
+      let heightLeft = imgHeight;
+      let position = margin;
+
+      pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
+      heightLeft -= (pageHeight - (margin * 2));
+
+      while (heightLeft > 0) {
+        position = heightLeft - imgHeight + margin;
+        pdf.addPage();
+        pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
+        heightLeft -= (pageHeight - (margin * 2));
+      }
+
+      pdf.save(filename);
+    } catch (err) {
+      console.error('Erreur génération PDF:', err);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
 
   // Filtrage Check-list
   const rawMissing = analysis?.missing_info || [];
@@ -143,18 +226,17 @@ export default function ReportView({
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto p-3 sm:p-6 pb-24">
-       {/* Barre d'outils haut (masquée à l'impression) */}
-       <div className="print:hidden flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2.5 sm:px-4 sm:py-3 rounded-2xl border border-slate-200 shadow-sm">
-        {/* Lien retour */}
+      {/* Barre d'outils haut (masquée à l'impression) */}
+      <div className="print:hidden flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2.5 sm:px-4 sm:py-3 rounded-2xl border border-slate-200 shadow-sm">
         <Link
           href={`/projects/${project.id}`}
           className="text-xs font-bold text-slate-500 hover:text-slate-900 transition flex items-center gap-1 uppercase tracking-wider shrink-0"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Retour</span>
+          <span>Retour chantier</span>
         </Link>
 
-        {/* Sélecteur des 3 documents (sans scrollbar parasite) */}
+        {/* Sélecteur des 3 vues */}
         <div className="flex items-center bg-slate-100 p-1 rounded-xl gap-0.5 text-xs font-bold">
           <button
             type="button"
@@ -191,21 +273,39 @@ export default function ReportView({
           </button>
         </div>
 
-        {/* Boutons d'Action à droite */}
+        {/* Actions à droite */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {/* Bouton Partager au client (masqué sur la Fiche Interne) */}
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={isExportingPdf}
+            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            title="Télécharger le document en fichier PDF"
+          >
+            {isExportingPdf ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Génération...</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-3.5 h-3.5" />
+                <span>PDF Pro</span>
+              </>
+            )}
+          </button>
+
           {docType !== 'internal' && (
             <button
               type="button"
               onClick={() => setIsShareOpen(true)}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1 cursor-pointer"
+              className="px-3 py-1.5 bg-fuchsia-600 hover:bg-fuchsia-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1 cursor-pointer"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>Partager</span>
             </button>
           )}
 
-          {/* Bouton d'impression PDF */}
           <button
             type="button"
             onClick={() => window.print()}
@@ -217,12 +317,13 @@ export default function ReportView({
         </div>
       </div>
 
-      {/* FEUILLE DU DOCUMENT (Page A4) */}
+      {/* FEUILLE DU DOCUMENT */}
       <div 
+        ref={reportRef}
         className="bg-white rounded-2xl border border-slate-200 border-t-4 p-6 sm:p-10 shadow-sm text-slate-800 print:border-none print:shadow-none print:p-0 print:m-0"
         style={{ borderTopColor: primaryColor }}
       >
-        {/* EN-TÊTE PROFESSIONNEL AVEC LOGO & MENTIONS DE L'ENTREPRISE */}
+        {/* EN-TÊTE PROFESSIONNEL AVEC LOGO */}
         <div className="flex flex-col sm:flex-row justify-between items-start gap-6 border-b border-slate-200 pb-6">
           <div className="flex items-start gap-4">
             {company?.logo_url ? (
@@ -286,17 +387,58 @@ export default function ReportView({
             {docType === 'quote' && '💰 Devis Estimatif des Travaux'}
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900">
-            {docType === 'internal' && 'Détail des opérations et relevés terrain'}
+            {docType === 'internal' && 'Détail des opérations, ventilation et temps estimé'}
             {docType === 'visit' && 'Synthèse de visite & État des lieux'}
             {docType === 'quote' && 'Proposition commerciale estimative'}
           </h1>
         </div>
 
+        {/* BANNIÈRE VENTILATION MÉTIER (Fiche Interne Uniquement) */}
+        {docType === 'internal' && analysis && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
+            <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-3 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center text-amber-600 shrink-0">
+                <Clock className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider block">Temps Total Estimé</span>
+                <span className="text-base font-black text-amber-950">
+                  {totalEstimatedHours > 0 ? `${totalEstimatedHours.toLocaleString('fr-FR')} heures` : 'À définir'}
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-purple-50/80 border border-purple-200 rounded-xl p-3 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center text-purple-600 shrink-0">
+                <Hammer className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-purple-800 uppercase tracking-wider block">Part Main-d&apos;œuvre HT</span>
+                <span className="text-base font-black text-purple-950">
+                  {totalLaborHT.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency}
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-600 shrink-0">
+                <Package className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">Part Fournitures HT</span>
+                <span className="text-base font-black text-emerald-950">
+                  {totalMaterialHT.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* SYNTHÈSE / ÉTAT DES LIEUX */}
         {analysis?.summary && (
           <div className="mb-6 bg-slate-50 p-4 sm:p-5 rounded-xl border border-slate-200">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-              {docType === 'internal' ? 'Description & Contexte' : 'Objet & Constat initial'}
+              {docType === 'internal' ? 'Description & Contexte chantier' : 'Objet & Constat initial'}
             </h3>
             <p className="text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">
               {analysis.summary}
@@ -312,7 +454,11 @@ export default function ReportView({
                 <span>Lot {idx + 1} — {lot.name}</span>
                 {docType === 'quote' && (
                   <span className="text-slate-600 font-bold">
-                    Sous-total : {lot.tasks.reduce((s, t) => s + (parseNum(t.quantity) * parseNum(t.unit_price)), 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency} HT
+                    Sous-total : {lot.tasks.reduce((s, t) => {
+                      const q = parseNum(t.quantity);
+                      const p = parseNum(t.unit_price) || (parseNum(t.labor_price) + parseNum(t.material_price));
+                      return s + (q > 0 ? q * p : 0);
+                    }, 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency} HT
                   </span>
                 )}
               </div>
@@ -321,6 +467,13 @@ export default function ReportView({
                   <tr className="border-b border-slate-200 bg-slate-50/50 text-[11px] font-bold text-slate-500">
                     <th className="p-3">Description de l&apos;ouvrage</th>
                     <th className="p-3 w-28 text-center">Quantité</th>
+                    {docType === 'internal' && (
+                      <>
+                        <th className="p-3 w-24 text-right">M.O. HT</th>
+                        <th className="p-3 w-24 text-right">Fourn. HT</th>
+                        <th className="p-3 w-20 text-center">Temps</th>
+                      </>
+                    )}
                     {docType === 'quote' && (
                       <>
                         <th className="p-3 w-28 text-right">P.U. HT ({currency})</th>
@@ -331,19 +484,24 @@ export default function ReportView({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {lot.tasks.map((task, tIdx) => {
-                    const q = typeof task.quantity === 'number' ? task.quantity : null;
-                    const p = typeof task.unit_price === 'number' ? task.unit_price : 0;
-                    const lineTotal = (q || 0) * p;
+                    const q = parseNum(task.quantity);
+                    const labor = parseNum(task.labor_price);
+                    const mat = parseNum(task.material_price);
+                    const p = parseNum(task.unit_price) || (labor + mat);
+                    const lineTotal = (q > 0 ? q : 0) * p;
+                    const hours = parseNum(task.estimated_hours);
+                    const desc = task.description || task.label || 'Prestation';
+
                     return (
                       <tr key={tIdx} className="hover:bg-slate-50/50">
                         <td className="p-3">
-                          <p className="font-semibold text-slate-900">{task.description}</p>
+                          <p className="font-semibold text-slate-900">{desc}</p>
                           {task.notes && (
                             <p className="text-[11px] text-slate-500 mt-0.5">{task.notes}</p>
                           )}
                         </td>
                         <td className="p-3 text-center">
-                          {q !== null ? (
+                          {q > 0 ? (
                             <span className="font-bold text-slate-800">
                               {q} <span className="text-slate-500 font-normal">{task.unit}</span>
                             </span>
@@ -353,6 +511,19 @@ export default function ReportView({
                             </span>
                           )}
                         </td>
+                        {docType === 'internal' && (
+                          <>
+                            <td className="p-3 text-right font-medium text-purple-700">
+                              {labor > 0 ? `${labor.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} ${currency}` : '—'}
+                            </td>
+                            <td className="p-3 text-right font-medium text-emerald-700">
+                              {mat > 0 ? `${mat.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} ${currency}` : '—'}
+                            </td>
+                            <td className="p-3 text-center text-amber-800 font-semibold">
+                              {hours > 0 ? `${hours} h` : '—'}
+                            </td>
+                          </>
+                        )}
                         {docType === 'quote' && (
                           <>
                             <td className="p-3 text-right text-slate-600 font-medium">
@@ -372,8 +543,8 @@ export default function ReportView({
           ))}
         </div>
 
-        {/* RÉCAPITULATIF FINANCIER (Devis uniquement) */}
-        {docType === 'quote' && (
+        {/* RÉCAPITULATIF FINANCIER (Devis & Fiche Interne) */}
+        {(docType === 'quote' || docType === 'internal') && (
           <div className="flex justify-end mb-6">
             <div className="w-full sm:w-80 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
               <div className="flex justify-between text-slate-600">
@@ -394,10 +565,12 @@ export default function ReportView({
                 <span>TOTAL TTC :</span>
                 <span className="text-emerald-700">{totalTTC.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency}</span>
               </div>
-              <div className="border-t border-dashed border-slate-200 pt-2 flex justify-between text-[11px] text-slate-500 font-medium">
-                <span>Acompte 30 % à la commande :</span>
-                <span>{deposit30.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency}</span>
-              </div>
+              {docType === 'quote' && (
+                <div className="border-t border-dashed border-slate-200 pt-2 flex justify-between text-[11px] text-slate-500 font-medium">
+                  <span>Acompte 30 % à la commande :</span>
+                  <span>{deposit30.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency}</span>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -500,9 +673,8 @@ export default function ReportView({
           </div>
         )}
 
-        {/* PIED DE PAGE LÉGAL (Sur tous les docs imprimés) */}
+        {/* PIED DE PAGE LÉGAL */}
         <div className="mt-10 pt-5 border-t border-slate-200 text-center text-[10px] text-slate-400 space-y-1.5">
-          {/* Mentions & Assurance décennale */}
           <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-slate-500">
             <span className="font-semibold text-slate-700">{company?.company_name || 'Entreprise BTP'}</span>
             {company?.siret && <span>• SIRET : {company.siret}</span>}
@@ -517,12 +689,10 @@ export default function ReportView({
             )}
           </div>
 
-          {/* Notes de bas de page libres */}
           {company?.footer_notes && (
             <p className="text-slate-500 italic max-w-2xl mx-auto">{company.footer_notes}</p>
           )}
 
-          {/* Badge Blixxor (optionnel) */}
           {company?.show_blixxor_badge !== false && (
             <p className="text-slate-400 text-[9px] pt-1">
               Document généré avec <span className="font-semibold text-slate-600">Blixxor</span> — Logiciel de chiffrage et suivi de chantier.
@@ -531,8 +701,8 @@ export default function ReportView({
         </div>
       </div>
 
-           {/* Modale de partage WhatsApp / Email */}
-           {docType !== 'internal' && (
+      {/* MODALE DE PARTAGE */}
+      {docType !== 'internal' && (
         <ShareModal
           isOpen={isShareOpen}
           onClose={() => setIsShareOpen(false)}

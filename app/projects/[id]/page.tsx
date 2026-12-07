@@ -1,10 +1,11 @@
 ﻿import { createClient } from "@/utils/supabase/server";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Calendar, MapPin, FileText, Sparkles, Mic, Camera } from "lucide-react";
+import { ArrowLeft, Calendar, MapPin, FileText, Mic, Camera } from "lucide-react";
 import MediaCard from "./MediaCard";
 import ProjectStatusHeader from "@/components/ProjectStatusHeader";
 import { PendingOfflineMedia } from "@/components/PendingOfflineMedia";
+import GenerateAnalysisButton from "@/components/GenerateAnalysisButton";
 
 export const dynamic = "force-dynamic";
 
@@ -34,12 +35,14 @@ export default async function ProjectDetailPage({ params }: PageProps) {
     .eq("project_id", id)
     .order("created_at", { ascending: false });
 
-  // 3. Vérification de l'existence d'un rapport généré
-  const { data: report } = await supabase
-    .from("reports")
+  // 3. Vérification de l'existence d'une analyse IA chiffrée
+  const { data: analysis } = await supabase
+    .from("project_analyses")
     .select("id, updated_at")
     .eq("project_id", id)
     .maybeSingle();
+
+  const hasMedia = Boolean(mediaItems && mediaItems.length > 0);
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 p-4 md:p-8">
@@ -55,13 +58,13 @@ export default async function ProjectDetailPage({ params }: PageProps) {
             Retour aux chantiers
           </Link>
 
-          {report && (
+          {analysis && (
             <Link
-              href={`/projects/${project.id}/report`}
+              href={`/projects/${project.id}/report?type=quote`}
               className="inline-flex items-center gap-2 px-3 py-1.5 bg-fuchsia-600/20 hover:bg-fuchsia-600/30 text-fuchsia-300 border border-fuchsia-500/30 rounded-xl text-xs font-semibold shadow-sm transition"
             >
               <FileText className="w-4 h-4 text-fuchsia-400" />
-              Voir les documents
+              Consulter le devis & documents
             </Link>
           )}
         </div>
@@ -88,52 +91,60 @@ export default async function ProjectDetailPage({ params }: PageProps) {
         {/* Sélecteur de Statut & Contact Client */}
         <ProjectStatusHeader project={project} />
 
-        {/* Boutons d'action terrain (Capture + IA) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Link
-            href={`/capture?projectId=${project.id}`}
-            className="p-4 bg-zinc-900 border border-zinc-800 hover:border-zinc-700 rounded-2xl flex items-center justify-between gap-3 group transition"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-fuchsia-500/10 border border-fuchsia-500/20 flex items-center justify-center text-fuchsia-400">
-                <Mic className="w-5 h-5" />
-              </div>
-              <div className="text-left">
-                <div className="text-sm font-bold text-white group-hover:text-fuchsia-300 transition">
-                  Capturer sur le terrain
+        {/* Actions Principales */}
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Link
+              href={`/capture?projectId=${project.id}`}
+              className="p-4 bg-zinc-900 border border-zinc-800 hover:border-zinc-700 rounded-2xl flex items-center justify-between gap-3 group transition"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-fuchsia-500/10 border border-fuchsia-500/20 flex items-center justify-center text-fuchsia-400">
+                  <Mic className="w-5 h-5" />
                 </div>
-                <div className="text-xs text-zinc-400">
-                  Notes vocales & photos
+                <div className="text-left">
+                  <div className="text-sm font-bold text-white group-hover:text-fuchsia-300 transition">
+                    Capturer sur le terrain
+                  </div>
+                  <div className="text-xs text-zinc-400">
+                    Notes vocales & photos
+                  </div>
                 </div>
               </div>
-            </div>
-            <Camera className="w-4 h-4 text-zinc-500 group-hover:text-zinc-300 transition" />
-          </Link>
+              <Camera className="w-4 h-4 text-zinc-500 group-hover:text-zinc-300 transition" />
+            </Link>
 
-          <Link
-            href={`/projects/${project.id}/report`}
-            className="p-4 bg-gradient-to-r from-fuchsia-950/40 via-purple-950/40 to-zinc-900 border border-fuchsia-800/30 hover:border-fuchsia-700/50 rounded-2xl flex items-center justify-between gap-3 group transition"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-fuchsia-500/20 border border-fuchsia-500/30 flex items-center justify-center text-fuchsia-400">
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <div className="text-left">
-                <div className="text-sm font-bold text-white group-hover:text-fuchsia-300 transition">
-                  {report ? "Consulter les documents" : "Générer les documents"}
+            <Link
+              href={`/projects/${project.id}/report`}
+              className="p-4 bg-zinc-900 border border-zinc-800 hover:border-zinc-700 rounded-2xl flex items-center justify-between gap-3 group transition"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
+                  <FileText className="w-5 h-5" />
                 </div>
-                <div className="text-xs text-zinc-400">
-                  Devis, Fiche & Compte-rendu
+                <div className="text-left">
+                  <div className="text-sm font-bold text-white group-hover:text-indigo-300 transition">
+                    Documents du chantier
+                  </div>
+                  <div className="text-xs text-zinc-400">
+                    Fiche interne, Visite & Devis
+                  </div>
                 </div>
               </div>
-            </div>
-            <FileText className="w-4 h-4 text-fuchsia-400" />
-          </Link>
+              <ArrowLeft className="w-4 h-4 text-zinc-500 group-hover:text-zinc-300 transition rotate-180" />
+            </Link>
+          </div>
+
+          {/* Bouton IA avec LLaMA 3 */}
+          <GenerateAnalysisButton
+            projectId={project.id}
+            hasAnalysis={Boolean(analysis)}
+            hasMedia={hasMedia}
+          />
         </div>
 
-        {/* Liste des notes vocales et photos capturées */}
+        {/* Liste des médias */}
         <div className="space-y-3">
-          {/* Éléments stockés hors-ligne en attente de synchro */}
           <PendingOfflineMedia projectId={project.id} />
 
           <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-400">

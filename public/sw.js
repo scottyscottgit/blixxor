@@ -1,16 +1,36 @@
-const CACHE_NAME = 'blixxor-cache-v5';
+﻿// public/sw.js
+// BLIXXOR PWA - Service Worker robuste et secours hors-ligne (v8)
+
+const CACHE_NAME = 'blixxor-cache-v8';
+const PRECACHE_ASSETS = [
+  '/offline',
+  '/',
+  '/manifest.webmanifest',
+  '/icons/icon-192x192.png',
+  '/icons/icon-512x512.png',
+  '/icons/apple-touch-icon.png'
+];
 
 self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => {
+      return cache.addAll(PRECACHE_ASSETS).catch((err) => {
+        console.warn('[SW] Precache partiel', err);
+      });
+    })
+  );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((name) => caches.delete(name))
-      );
-    })
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys.map((key) => {
+          if (key !== CACHE_NAME) return caches.delete(key);
+        })
+      )
+    )
   );
   self.clients.claim();
 });
@@ -18,7 +38,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 
-  // On ignore uniquement les WebSockets, HMR Dev et Supabase
+  // On ignore les requêtes non-GET, les APIs dynamiques, Supabase, Groq, WebSockets, HMR, etc.
   if (
     request.method !== 'GET' ||
     !request.url.startsWith('http') ||
@@ -34,27 +54,61 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Réseau d'abord, secours sur le cache si hors-ligne
-  event.respondWith(
-    fetch(request)
-      .then((response) => {
-        if (response && response.status === 200) {
-          const responseToCache = response.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(request, responseToCache);
+  // 1. Requêtes de navigation (pages HTML)
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      (async () => {
+        try {
+          const networkResponse = await fetch(request);
+          if (networkResponse && networkResponse.status === 200) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return networkResponse;
+        } catch {
+          const cached = await caches.match(request);
+          if (cached) return cached;
+          const offlinePage = await caches.match('/offline');
+          if (offlinePage) return offlinePage;
+          const homePage = await caches.match('/');
+          if (homePage) return homePage;
+          return new Response('<h1>Mode hors-ligne indisponible</h1>', {
+            status: 503,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
           });
         }
-        return response;
-      })
-      .catch(async () => {
-        // Recherche dans le cache en ignorant les paramètres (?projectId=...)
-        const cached = await caches.match(request, { ignoreSearch: true });
-        if (cached) return cached;
+      })()
+    );
+    return;
+  }
 
-        return new Response('Contenu indisponible hors-ligne', {
-          status: 503,
-          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-        });
-      })
+  // 2. Autres ressources (JS, CSS, images, fonts)
+  event.respondWith(
+    (async () => {
+      const cached = await caches.match(request);
+      if (cached) {
+        // Rafraîchissement en arrière-plan (Stale-While-Revalidate)
+        fetch(request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, networkResponse));
+            }
+          })
+          .catch(() => {});
+        return cached;
+      }
+
+      try {
+        const networkResponse = await fetch(request);
+        if (networkResponse && networkResponse.status === 200) {
+          const copy = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        }
+        return networkResponse;
+      } catch {
+        // Échec réseau + pas de cache : réponse vide propre au lieu de undefined
+        return new Response('', { status: 503, statusText: 'Offline' });
+      }
+    })()
   );
 });
