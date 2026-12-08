@@ -1,20 +1,17 @@
 ﻿import { createClient } from '@/utils/supabase/server';
 import { notFound } from 'next/navigation';
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import ReportView from '@/components/ReportView';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ProjectReportPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ type?: string; mode?: string }>;
 }) {
   const { id } = await params;
-  const { type, mode } = await searchParams;
-  const initialType = (type || mode || 'internal') as 'internal' | 'visit' | 'quote';
-
   const supabase = await createClient();
 
   const { data: project } = await supabase
@@ -27,31 +24,45 @@ export default async function ProjectReportPage({
     notFound();
   }
 
-  const { data: notes } = await supabase
-    .from('notes')
-    .select('*')
-    .eq('project_id', id)
-    .order('created_at', { ascending: true });
-
   const { data: company } = await supabase
     .from('company_settings')
     .select('*')
     .eq('id', 'default')
     .maybeSingle();
 
-  const { data: analysis } = await supabase
+  const { data: analysisRecord } = await supabase
     .from('project_analyses')
     .select('*')
     .eq('project_id', id)
     .maybeSingle();
 
+  // Support both analysis_json column and direct fields
+  const analysisData = analysisRecord?.analysis_json || analysisRecord || {};
+
   return (
-    <ReportView
-      project={project}
-      notes={notes || []}
-      company={company}
-      analysis={analysis}
-      initialDocType={initialType}
-    />
+    <div className="min-h-screen bg-[#020105] text-white p-4 md:p-8">
+      <div className="max-w-5xl mx-auto space-y-6">
+        {/* Navigation retour */}
+        <div className="flex items-center justify-between">
+          <Link
+            href={`/projects/${id}`}
+            className="inline-flex items-center gap-2 text-zinc-400 hover:text-white transition-colors text-sm font-semibold py-1.5 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10"
+          >
+            <ArrowLeft className="w-4 h-4 text-fuchsia-400" />
+            <span>Retour au chantier</span>
+          </Link>
+          <span className="text-xs text-zinc-500 font-mono">
+            ID: {id.slice(0, 8)}
+          </span>
+        </div>
+
+        {/* Moteur interactif de devis et synthèse */}
+        <ReportView
+          project={project}
+          analysis={analysisData}
+          companySettings={company || undefined}
+        />
+      </div>
+    </div>
   );
 }

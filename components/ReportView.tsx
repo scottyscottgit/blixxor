@@ -1,722 +1,1023 @@
-﻿'use client';
+'use client';
 
-import { useState, useRef } from 'react';
-import { useSearchParams } from 'next/navigation';
-import Link from 'next/link';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
-  ArrowLeft, 
-  Printer, 
-  Building2, 
-  ShieldCheck, 
-  CheckSquare, 
-  Square, 
-  FileText, 
-  Share2, 
+  MapPin, 
   Clock, 
-  Hammer, 
-  Package,
+  DollarSign, 
+  FileText, 
+  Layers, 
+  Wrench, 
+  CheckCircle2, 
+  AlertTriangle,
   Download,
-  Loader2
+  Loader2,
+  Edit3,
+  Plus,
+  Trash2,
+  Save,
+  Globe
 } from 'lucide-react';
-import ShareModal from './ShareModal';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas-pro';
+import { updateProjectAnalysisAction } from '@/app/projects/[id]/actions';
+import { saveProjectDetailToCache, getProjectDetailFromCache } from '@/lib/offlineCache';
 
-interface Task {
-  description?: string;
-  label?: string;
-  quantity: number | null;
-  unit: string;
-  unit_price?: number;
-  labor_price?: number;
-  material_price?: number;
-  estimated_hours?: number;
-  notes?: string;
-}
-
-interface Lot {
-  name: string;
-  tasks: Task[];
-}
-
-interface MissingInfoItem {
-  text: string;
-  checked?: boolean;
-}
-
-interface TaxSetting {
-  name: string;
-  rate: number;
-}
-
-interface AnalysisData {
-  summary: string;
-  lots: Lot[];
-  missing_info: (string | MissingInfoItem)[];
-  recommendations: string[];
-  currency?: string;
-  tax1?: TaxSetting;
-  tax2?: TaxSetting | null;
-  vat_rate?: number;
-}
-
-interface Project {
-  id: string;
-  name: string;
-  address: string;
-  status?: string;
-  created_at?: string;
-  client_name?: string | null;
-  client_phone?: string | null;
-  client_email?: string | null;
-}
-
-interface Note {
-  id: string;
-  transcription?: string;
-  created_at: string;
-  media_url?: string;
-  type?: string;
-}
-
-interface CompanySettings {
+export interface CompanySettings {
   company_name?: string;
-  contact_name?: string;
   phone?: string;
   email?: string;
   address?: string;
-  postal_code?: string;
-  city?: string;
   siret?: string;
-  vat_number?: string;
-  insurance_name?: string;
-  insurance_policy?: string;
-  insurance_coverage?: string;
-  primary_color?: string;
+  license_number?: string;
+  insurance_decennale?: string;
+  insurance_policy_number?: string;
   logo_url?: string;
-  show_blixxor_badge?: boolean;
-  footer_notes?: string;
-  currency?: string;
+  default_tva?: number;
+  payment_details?: string;
+}
+
+export interface ProjectMetadata {
+  id: string;
+  name: string;
+  client_name?: string;
+  address?: string;
+  client_email?: string;
+  client_phone?: string;
+  created_at: string;
+}
+
+export interface TaskItem {
+  id?: string;
+  task: string;
+  description?: string;
+  notes?: string;
+  quantity?: number;
+  unit?: string;
+  labor_cost?: number;
+  material_cost?: number;
+  unit_price?: number;
+  hours?: number;
+}
+
+export interface TaskCategory {
+  category: string;
+  tasks: TaskItem[];
+}
+
+export interface AnalysisData {
+  summary?: string;
+  lots?: TaskCategory[];
+  total_ht?: number;
+  total_ttc?: number;
+  tva_rate?: number;
+  discount_rate?: number;
+  currency_symbol?: string;
   tax_label?: string;
-  country_code?: string;
+  markup_rate?: number;
+  notes?: string[];
+  risks?: string[];
+  recommendations?: string[];
+  materials?: string[];
+  timeline_weeks?: number;
 }
 
-interface ReportViewProps {
-  project: Project;
-  notes: Note[];
-  analysis: AnalysisData | null;
-  company: CompanySettings | null;
-  initialDocType?: 'internal' | 'visit' | 'quote';
+export interface ReportViewProps {
+  project: ProjectMetadata;
+  analysis?: AnalysisData | any;
+  companySettings?: CompanySettings;
+  company?: CompanySettings;
+  notes?: any[];
+  initialDocType?: 'internal' | 'visit' | 'quote' | 'client';
 }
 
-export default function ReportView({
-  project,
-  notes,
-  analysis,
+const COMMON_UNITS = [
+  { label: 'EA - Each / Item / Unité', value: 'EA' },
+  { label: 'LF - Linear Feet (Pieds linéaires)', value: 'LF' },
+  { label: 'SF - Square Feet (Pieds carrés)', value: 'SF' },
+  { label: 'CY - Cubic Yard (Volume)', value: 'CY' },
+  { label: 'CF - Cubic Feet', value: 'CF' },
+  { label: 'MH / HR - Man-Hour / Heures', value: 'MH' },
+  { label: 'LS - Lump Sum (Forfait global)', value: 'LS' },
+  { label: 'GAL - Gallons', value: 'GAL' },
+  { label: 'TON - Short Ton / Tonne', value: 'TON' },
+  { label: '坪 - Tsubo (~3.305 m² Japon)', value: '坪' },
+  { label: '畳 - Jō / Tatami (~1.65 m²)', value: '畳' },
+  { label: '人工 - Ninku (Journée homme Japon)', value: '人工' },
+  { label: '式 - Shiki (Forfait Japon)', value: '式' },
+  { label: '本 - Hon (Câbles / Tuyaux Japon)', value: '本' },
+  { label: '平米 - Heibei (m² Japon)', value: '平米' },
+  { label: '立米 - Ryūbei (m³ Japon)', value: '立米' },
+  { label: '평 - Pyeong (~3.306 m² Corée)', value: '평' },
+  { label: '품 - Poom (Journée ouvrier Corée)', value: '품' },
+  { label: '식 - Sik (Forfait Corée)', value: '식' },
+  { label: '개 - Gae (Unité Corée)', value: '개' },
+  { label: 'SQM - Square Meter (m² GCC)', value: 'SQM' },
+  { label: 'LM - Linear Meter (GCC)', value: 'LM' },
+  { label: 'CUM - Cubic Meter (m³ GCC)', value: 'CUM' },
+  { label: 'NOS - Numbers (GCC)', value: 'NOS' },
+  { label: 'm² - Mètre carré', value: 'm²' },
+  { label: 'ml - Mètre linéaire', value: 'ml' },
+  { label: 'm³ - Mètre cube', value: 'm³' },
+  { label: 'u - Unité', value: 'u' },
+  { label: 'h - Heure', value: 'h' },
+  { label: 'j - Jour', value: 'j' }
+];
+
+const CURRENCIES = [
+  { label: '$ USD - United States', symbol: '$' },
+  { label: '¥ JPY - Japan (日本円)', symbol: '¥' },
+  { label: '₩ KRW - South Korea (원)', symbol: '₩' },
+  { label: 'AED - UAE Dirham', symbol: 'AED' },
+  { label: 'SAR - Saudi Riyal', symbol: 'SAR' },
+  { label: 'A$ AUD - Australia', symbol: 'A$' },
+  { label: '£ GBP - United Kingdom', symbol: '£' },
+  { label: '€ EUR - Eurozone', symbol: '€' },
+  { label: 'CHF - Switzerland', symbol: 'CHF' }
+];
+
+const MARKET_PRESETS = [
+  { name: '🇺🇸 US Commercial', currency: '$', taxRate: 8.25, taxLabel: 'Sales Tax' },
+  { name: '🇯🇵 Japan Fabs', currency: '¥', taxRate: 10, taxLabel: '消費税' },
+  { name: '🇰🇷 Korea Tech', currency: '₩', taxRate: 10, taxLabel: '부가세' },
+  { name: '🇦🇪 GCC / UAE', currency: 'AED', taxRate: 5, taxLabel: 'VAT' },
+  { name: '🇸🇦 Saudi Vision', currency: 'SAR', taxRate: 15, taxLabel: 'VAT' },
+  { name: '🇦🇺 Australia FIFO', currency: 'A$', taxRate: 10, taxLabel: 'GST' },
+  { name: '🇪🇺 Europe Standard', currency: '€', taxRate: 20, taxLabel: 'TVA' }
+];
+
+function formatMoney(amount: number, currency: string): string {
+  const isZeroDecimal = currency === '¥' || currency === '₩' || currency === 'JPY' || currency === 'KRW';
+  const formatted = amount.toLocaleString('en-US', {
+    minimumFractionDigits: isZeroDecimal ? 0 : 2,
+    maximumFractionDigits: isZeroDecimal ? 0 : 2,
+  });
+  if (['$', '£', '¥', '₩', 'A$'].includes(currency)) {
+    return `${currency}${formatted}`;
+  }
+  return `${formatted} ${currency}`;
+}
+
+export default function ReportView({ 
+  project, 
+  analysis: initialAnalysis, 
+  companySettings, 
   company,
-  initialDocType = 'internal',
+  initialDocType 
 }: ReportViewProps) {
-  const searchParams = useSearchParams();
-  const paramType = searchParams.get('type') as 'internal' | 'visit' | 'quote' | null;
-  const [docType, setDocType] = useState<'internal' | 'visit' | 'quote'>(paramType || initialDocType);
-  const [isShareOpen, setIsShareOpen] = useState(false);
-  const [isExportingPdf, setIsExportingPdf] = useState(false);
-  const reportRef = useRef<HTMLDivElement>(null);
+  const activeCompany = companySettings || company;
 
-  const primaryColor = company?.primary_color || '#d946ef';
-  const currency = company?.currency || analysis?.currency || 'EUR';
-  const tax1 = analysis?.tax1 || { name: company?.tax_label || 'TVA', rate: analysis?.vat_rate ?? 10 };
-  const tax2 = analysis?.tax2 || null;
-
-  // Helper conversion numérique sécurisée anti-NaN
-  const parseNum = (v: unknown): number => {
-    if (typeof v === 'number' && !isNaN(v)) return v;
-    if (typeof v === 'string') {
-      const cleaned = parseFloat(v.replace(',', '.'));
-      return isNaN(cleaned) ? 0 : cleaned;
-    }
-    return 0;
-  };
-
-  // Calculs financiers & totaux métier
-  let totalHT = 0;
-  let totalLaborHT = 0;
-  let totalMaterialHT = 0;
-  let totalEstimatedHours = 0;
-
-  (analysis?.lots || []).forEach((lot) => {
-    (lot.tasks || []).forEach((t) => {
-      const q = parseNum(t.quantity);
-      const labor = parseNum(t.labor_price);
-      const material = parseNum(t.material_price);
-      const unitP = parseNum(t.unit_price) || (labor + material);
-
-      totalHT += (q > 0 ? q * unitP : 0);
-      totalLaborHT += (q > 0 ? q * labor : labor);
-      totalMaterialHT += (q > 0 ? q * material : material);
-      totalEstimatedHours += parseNum(t.estimated_hours);
-    });
+  const [activeTab, setActiveTab] = useState<'quote' | 'client' | 'internal'>(() => {
+    if (initialDocType === 'quote') return 'quote';
+    if (initialDocType === 'visit') return 'client';
+    if (initialDocType === 'internal') return 'internal';
+    return 'quote';
   });
 
-  const tax1Amount = (totalHT * (tax1?.rate || 0)) / 100;
-  const tax2Amount = tax2 ? (totalHT * tax2.rate) / 100 : 0;
-  const totalTTC = totalHT + tax1Amount + tax2Amount;
-  const deposit30 = totalTTC * 0.3;
+  const [isExporting, setIsExporting] = useState(false);
+  const [isEditMode, setIsEditMode] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
 
-  // Export PDF Pro Haute Définition multi-pages
-  const handleDownloadPdf = async () => {
-    if (!reportRef.current) return;
-    setIsExportingPdf(true);
+  const [data, setData] = useState<AnalysisData>(() => initialAnalysis || {});
+  const [currency, setCurrency] = useState<string>(initialAnalysis?.currency_symbol || '$');
+  const [taxRate, setTaxRate] = useState<number>(initialAnalysis?.tva_rate ?? activeCompany?.default_tva ?? 0);
+  const [taxLabel, setTaxLabel] = useState<string>(initialAnalysis?.tax_label || 'Sales Tax');
+  const [discountRate, setDiscountRate] = useState<number>(initialAnalysis?.discount_rate || 0);
+  const [markupRate, setMarkupRate] = useState<number>(initialAnalysis?.markup_rate || 0);
 
-    try {
-      const docPrefix = {
-        internal: 'Fiche_Interne',
-        visit: 'Rapport_Visite',
-        quote: 'Devis',
-      }[docType];
+  const reportRef = useRef<HTMLDivElement>(null);
 
-      const cleanProjectName = (project.name || 'Projet').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const filename = `${docPrefix}_${cleanProjectName}.pdf`;
+  useEffect(() => {
+    if (initialAnalysis) {
+      setData(initialAnalysis);
+      if (initialAnalysis.currency_symbol) setCurrency(initialAnalysis.currency_symbol);
+      if (initialAnalysis.tva_rate !== undefined) setTaxRate(initialAnalysis.tva_rate);
+      if (initialAnalysis.tax_label) setTaxLabel(initialAnalysis.tax_label);
+      if (initialAnalysis.discount_rate !== undefined) setDiscountRate(initialAnalysis.discount_rate);
+      if (initialAnalysis.markup_rate !== undefined) setMarkupRate(initialAnalysis.markup_rate);
+    }
+  }, [initialAnalysis]);
 
-      const canvas = await html2canvas(reportRef.current, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: '#ffffff',
-        logging: false,
+  const totals = useMemo(() => {
+    let subtotalRaw = 0;
+    let totalLabor = 0;
+    let totalMaterials = 0;
+    let totalHours = 0;
+
+    if (data.lots && Array.isArray(data.lots)) {
+      data.lots.forEach(lot => {
+        if (lot.tasks && Array.isArray(lot.tasks)) {
+          lot.tasks.forEach(t => {
+            const qty = Number(t.quantity) || 1;
+            const unitP = Number(t.unit_price) || 0;
+            const laborC = Number(t.labor_cost) || 0;
+            const matC = Number(t.material_cost) || 0;
+            const hrs = Number(t.hours) || 0;
+
+            const lineTotal = unitP > 0 ? qty * unitP : laborC + matC;
+            subtotalRaw += lineTotal;
+            totalLabor += laborC;
+            totalMaterials += matC;
+            totalHours += hrs;
+          });
+        }
       });
+    }
 
-      const imgData = canvas.toDataURL('image/jpeg', 0.95);
-      const pdf = new jsPDF('p', 'mm', 'a4');
-      const pdfWidth = 210;
-      const pageHeight = 297;
-      const margin = 8;
-      const imgWidth = pdfWidth - (margin * 2);
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-      
-      let heightLeft = imgHeight;
-      let position = margin;
+    const markupAmount = markupRate > 0 ? (subtotalRaw * markupRate) / 100 : 0;
+    const subtotalWithMarkup = subtotalRaw + markupAmount;
+    const discountAmount = discountRate > 0 ? (subtotalWithMarkup * discountRate) / 100 : 0;
+    const netSubtotal = Math.max(0, subtotalWithMarkup - discountAmount);
+    const taxAmount = (netSubtotal * (Number(taxRate) || 0)) / 100;
+    const grandTotal = netSubtotal + taxAmount;
+    const deposit30 = grandTotal * 0.3;
 
-      pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
-      heightLeft -= (pageHeight - (margin * 2));
+    return {
+      subtotalRaw,
+      markupAmount,
+      subtotalWithMarkup,
+      discountAmount,
+      netSubtotal,
+      taxAmount,
+      grandTotal,
+      deposit30,
+      totalLabor,
+      totalMaterials,
+      totalHours,
+    };
+  }, [data.lots, discountRate, markupRate, taxRate]);
 
-      while (heightLeft > 0) {
-        position = heightLeft - imgHeight + margin;
-        pdf.addPage();
-        pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
-        heightLeft -= (pageHeight - (margin * 2));
+  const applyMarketPreset = (preset: typeof MARKET_PRESETS[0]) => {
+    setCurrency(preset.currency);
+    setTaxRate(preset.taxRate);
+    setTaxLabel(preset.taxLabel);
+  };
+
+  const handleTaskChange = (lotIndex: number, taskIndex: number, field: keyof TaskItem, value: any) => {
+    setData(prev => {
+      const newLots = [...(prev.lots || [])];
+      const targetLot = { ...newLots[lotIndex] };
+      const newTasks = [...targetLot.tasks];
+      const targetTask = { ...newTasks[taskIndex], [field]: value };
+
+      if (field === 'quantity' || field === 'unit_price') {
+        const q = field === 'quantity' ? Number(value) : Number(targetTask.quantity || 1);
+        const up = field === 'unit_price' ? Number(value) : Number(targetTask.unit_price || 0);
+        if (up > 0) {
+          targetTask.labor_cost = Math.round((q * up * 0.5) * 100) / 100;
+          targetTask.material_cost = Math.round((q * up * 0.5) * 100) / 100;
+        }
       }
 
-      pdf.save(filename);
+      newTasks[taskIndex] = targetTask;
+      targetLot.tasks = newTasks;
+      newLots[lotIndex] = targetLot;
+      return { ...prev, lots: newLots };
+    });
+  };
+
+  const handleLotCategoryChange = (lotIndex: number, newCategory: string) => {
+    setData(prev => {
+      const newLots = [...(prev.lots || [])];
+      newLots[lotIndex] = { ...newLots[lotIndex], category: newCategory };
+      return { ...prev, lots: newLots };
+    });
+  };
+
+  const handleAddTask = (lotIndex: number) => {
+    setData(prev => {
+      const newLots = [...(prev.lots || [])];
+      const targetLot = { ...newLots[lotIndex] };
+      const isZeroDec = currency === '¥' || currency === '₩';
+      targetLot.tasks = [
+        ...targetLot.tasks,
+        {
+          task: 'Nouvel élément / Scope Item',
+          description: '',
+          quantity: 1,
+          unit: 'EA',
+          unit_price: isZeroDec ? 25000 : 150,
+          labor_cost: isZeroDec ? 12500 : 75,
+          material_cost: isZeroDec ? 12500 : 75,
+          hours: 2,
+        }
+      ];
+      newLots[lotIndex] = targetLot;
+      return { ...prev, lots: newLots };
+    });
+  };
+
+  const handleDeleteTask = (lotIndex: number, taskIndex: number) => {
+    setData(prev => {
+      const newLots = [...(prev.lots || [])];
+      const targetLot = { ...newLots[lotIndex] };
+      targetLot.tasks = targetLot.tasks.filter((_, idx) => idx !== taskIndex);
+      newLots[lotIndex] = targetLot;
+      return { ...prev, lots: newLots };
+    });
+  };
+
+  const handleAddLot = () => {
+    setData(prev => {
+      const isZeroDec = currency === '¥' || currency === '₩';
+      const newLots = [
+        ...(prev.lots || []),
+        {
+          category: `Phase / Lot ${(prev.lots?.length || 0) + 1}`,
+          tasks: [
+            {
+              task: 'Prestation principale / Scope Deliverable',
+              description: '',
+              quantity: 1,
+              unit: 'LS',
+              unit_price: isZeroDec ? 100000 : 500,
+              labor_cost: isZeroDec ? 60000 : 300,
+              material_cost: isZeroDec ? 40000 : 200,
+              hours: 4,
+            }
+          ]
+        }
+      ];
+      return { ...prev, lots: newLots };
+    });
+  };
+
+  const handleDeleteLot = (lotIndex: number) => {
+    setData(prev => {
+      const newLots = (prev.lots || []).filter((_, idx) => idx !== lotIndex);
+      return { ...prev, lots: newLots };
+    });
+  };
+
+  const handleSaveChanges = async () => {
+    setIsSaving(true);
+    setSaveSuccess(false);
+
+    const updatedAnalysis: AnalysisData = {
+      ...data,
+      total_ht: totals.netSubtotal,
+      total_ttc: totals.grandTotal,
+      tva_rate: taxRate,
+      tax_label: taxLabel,
+      discount_rate: discountRate,
+      markup_rate: markupRate,
+      currency_symbol: currency,
+    };
+
+    try {
+      if (navigator.onLine) {
+        await updateProjectAnalysisAction(project.id, { ...updatedAnalysis, lots: updatedAnalysis.lots ?? [] });
+      }
+
+      const cachedBundle = await getProjectDetailFromCache(project.id);
+      if (cachedBundle) {
+        await saveProjectDetailToCache({
+          ...cachedBundle,
+          analysis: updatedAnalysis,
+        });
+      }
+
+      setData(updatedAnalysis);
+      setIsEditMode(false);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 4000);
     } catch (err) {
-      console.error('Erreur génération PDF:', err);
+      console.error('Erreur sauvegarde chiffrage :', err);
+      alert('Erreur lors de la sauvegarde.');
     } finally {
-      setIsExportingPdf(false);
+      setIsSaving(false);
     }
   };
 
-  // Filtrage Check-list
-  const rawMissing = analysis?.missing_info || [];
-  const normalizedMissing = rawMissing.map((item) =>
-    typeof item === 'string' ? { text: item, checked: false } : item
-  );
-  const pendingMissing = normalizedMissing.filter((i) => !i.checked);
+  const handleExportPDF = async () => {
+    if (!reportRef.current) return;
+    setIsExporting(true);
 
-  // Notes vocales avec transcription
-  const voiceNotes = (notes || []).filter((n) => Boolean(n.transcription));
+    try {
+      const html2canvasPro = (await import('html2canvas-pro')).default;
+      const { jsPDF } = await import('jspdf');
+
+      const canvas = await html2canvasPro(reportRef.current, {
+        scale: 2,
+        useCORS: true,
+        logging: false,
+        backgroundColor: '#ffffff',
+      });
+
+      const imgData = canvas.toDataURL('image/png');
+      const pdf = new jsPDF({
+        orientation: 'p',
+        unit: 'mm',
+        format: 'a4',
+      });
+
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+      const imgWidth = pdfWidth;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+      let heightLeft = imgHeight;
+      let position = 0;
+
+      pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
+      heightLeft -= pdfHeight;
+
+      while (heightLeft > 0) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
+        heightLeft -= pdfHeight;
+      }
+
+      const cleanProjectName = project.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+      pdf.save(`Quote_${cleanProjectName}.pdf`);
+    } catch (error) {
+      console.error('Erreur export PDF :', error);
+      alert('Impossible de générer le PDF.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto p-3 sm:p-6 pb-24">
-      {/* Barre d'outils haut (masquée à l'impression) */}
-      <div className="print:hidden flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2.5 sm:px-4 sm:py-3 rounded-2xl border border-slate-200 shadow-sm">
-        <Link
-          href={`/projects/${project.id}`}
-          className="text-xs font-bold text-slate-500 hover:text-slate-900 transition flex items-center gap-1 uppercase tracking-wider shrink-0"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Retour chantier</span>
-        </Link>
+    <div className="space-y-6">
+      {/* Top Action Bar */}
+      <div className="bg-[#09090b] border border-white/10 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-xl">
+        <div className="flex items-center gap-1.5 p-1 bg-white/5 border border-white/10 rounded-xl overflow-x-auto max-w-full">
+          <button
+            onClick={() => setActiveTab('quote')}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs md:text-sm font-semibold transition-all whitespace-nowrap ${
+              activeTab === 'quote'
+                ? 'bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white shadow-lg shadow-fuchsia-500/20'
+                : 'text-zinc-400 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <DollarSign className="w-4 h-4 text-emerald-400" />
+            <span>Devis / Scope & Chiffrage</span>
+          </button>
 
-        {/* Sélecteur des 3 vues */}
-        <div className="flex items-center bg-slate-100 p-1 rounded-xl gap-0.5 text-xs font-bold">
           <button
-            type="button"
-            onClick={() => setDocType('internal')}
-            className={`px-2.5 py-1.5 rounded-lg transition text-[11px] sm:text-xs ${
-              docType === 'internal'
-                ? 'bg-white text-slate-900 shadow-sm font-black'
-                : 'text-slate-600 hover:text-slate-900'
+            onClick={() => setActiveTab('client')}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs md:text-sm font-semibold transition-all whitespace-nowrap ${
+              activeTab === 'client'
+                ? 'bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white shadow-lg shadow-fuchsia-500/20'
+                : 'text-zinc-400 hover:text-white hover:bg-white/5'
             }`}
           >
-            🛠️ Fiche Interne
+            <FileText className="w-4 h-4 text-fuchsia-400" />
+            <span>Synthèse Client</span>
           </button>
+
           <button
-            type="button"
-            onClick={() => setDocType('visit')}
-            className={`px-2.5 py-1.5 rounded-lg transition text-[11px] sm:text-xs ${
-              docType === 'visit'
-                ? 'bg-white text-slate-900 shadow-sm font-black'
-                : 'text-slate-600 hover:text-slate-900'
+            onClick={() => setActiveTab('internal')}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs md:text-sm font-semibold transition-all whitespace-nowrap ${
+              activeTab === 'internal'
+                ? 'bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white shadow-lg shadow-fuchsia-500/20'
+                : 'text-zinc-400 hover:text-white hover:bg-white/5'
             }`}
           >
-            👔 Rapport de Visite
-          </button>
-          <button
-            type="button"
-            onClick={() => setDocType('quote')}
-            className={`px-2.5 py-1.5 rounded-lg transition text-[11px] sm:text-xs ${
-              docType === 'quote'
-                ? 'bg-white text-slate-900 shadow-sm font-black'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            💰 Devis Estimatif
+            <Wrench className="w-4 h-4 text-amber-400" />
+            <span>Déboursé Interne</span>
           </button>
         </div>
 
-        {/* Actions à droite */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2.5">
+          {saveSuccess && (
+            <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-emerald-400 font-medium px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
+              <CheckCircle2 className="w-3.5 h-3.5" /> Enregistré !
+            </span>
+          )}
+
           <button
-            type="button"
-            onClick={handleDownloadPdf}
-            disabled={isExportingPdf}
-            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-            title="Télécharger le document en fichier PDF"
+            onClick={() => setIsEditMode(!isEditMode)}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs md:text-sm font-semibold border transition-all ${
+              isEditMode
+                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-lg shadow-amber-500/10'
+                : 'bg-white/5 hover:bg-white/10 text-zinc-300 border-white/10 hover:text-white'
+            }`}
           >
-            {isExportingPdf ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Génération...</span>
-              </>
-            ) : (
-              <>
-                <Download className="w-3.5 h-3.5" />
-                <span>PDF Pro</span>
-              </>
-            )}
+            <Edit3 className="w-4 h-4" />
+            <span>{isEditMode ? 'Terminer ajustement' : 'Ajuster chiffrage & unités'}</span>
           </button>
 
-          {docType !== 'internal' && (
+          {isEditMode && (
             <button
-              type="button"
-              onClick={() => setIsShareOpen(true)}
-              className="px-3 py-1.5 bg-fuchsia-600 hover:bg-fuchsia-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1 cursor-pointer"
+              onClick={handleSaveChanges}
+              disabled={isSaving}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs md:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20 transition-all disabled:opacity-50"
             >
-              <Share2 className="w-3.5 h-3.5" />
-              <span>Partager</span>
+              {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <span>Sauvegarder</span>
             </button>
           )}
 
           <button
-            type="button"
-            onClick={() => window.print()}
-            className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1 cursor-pointer"
+            onClick={handleExportPDF}
+            disabled={isExporting}
+            className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:from-fuchsia-500 hover:to-violet-500 text-white rounded-xl text-xs md:text-sm font-semibold shadow-lg shadow-fuchsia-600/20 transition-all disabled:opacity-50"
           >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Imprimer</span>
+            {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+            <span className="hidden sm:inline">Exporter PDF</span>
           </button>
         </div>
       </div>
 
-      {/* FEUILLE DU DOCUMENT */}
-      <div 
-        ref={reportRef}
-        className="bg-white rounded-2xl border border-slate-200 border-t-4 p-6 sm:p-10 shadow-sm text-slate-800 print:border-none print:shadow-none print:p-0 print:m-0"
-        style={{ borderTopColor: primaryColor }}
-      >
-        {/* EN-TÊTE PROFESSIONNEL AVEC LOGO */}
-        <div className="flex flex-col sm:flex-row justify-between items-start gap-6 border-b border-slate-200 pb-6">
-          <div className="flex items-start gap-4">
-            {company?.logo_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={company.logo_url}
-                alt={company.company_name || 'Logo Entreprise'}
-                className="w-16 h-16 sm:w-20 sm:h-20 object-contain rounded-xl border border-slate-100 p-1 bg-white shrink-0"
-              />
-            ) : (
-              <div
-                className="w-14 h-14 rounded-xl border flex items-center justify-center bg-slate-50 shrink-0"
-                style={{ borderColor: primaryColor }}
-              >
-                <Building2 className="w-7 h-7 text-slate-400" />
-              </div>
-            )}
+      {/* Global Market Engine, Currency, Tax & Markup Bar */}
+      {isEditMode && (
+        <div className="bg-[#121118] border border-fuchsia-500/30 rounded-2xl p-4 md:p-5 shadow-2xl space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2 text-fuchsia-300 text-sm font-bold">
+              <Globe className="w-4 h-4" />
+              <span>Paramètres Marché & Unités Internationales</span>
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto py-1 max-w-full">
+              <span className="text-[10px] text-zinc-400 font-semibold uppercase shrink-0 mr-1">Préréglage :</span>
+              {MARKET_PRESETS.map((p, idx) => (
+                <button
+                  key={idx}
+                  onClick={() => applyMarketPreset(p)}
+                  className="px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/15 border border-white/10 text-[11px] text-zinc-300 hover:text-white whitespace-nowrap transition-colors"
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
-              <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight leading-snug">
-                {company?.company_name || 'MON ENTREPRISE BTP'}
-              </h2>
-              {company?.contact_name && (
-                <p className="text-xs text-slate-600 font-medium">Interlocuteur : {company.contact_name}</p>
-              )}
-              {(company?.address || company?.postal_code || company?.city) && (
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {[company.address, company.postal_code, company.city].filter(Boolean).join(', ')}
-                </p>
-              )}
-              <div className="text-xs text-slate-500 mt-1 flex flex-wrap gap-x-3">
-                {company?.phone && <span>Tél : {company.phone}</span>}
-                {company?.email && <span>Email : {company.email}</span>}
-              </div>
-              <div className="text-[10px] text-slate-400 mt-1 flex flex-wrap gap-x-3">
-                {company?.siret && <span>SIRET : {company.siret}</span>}
-                {company?.vat_number && <span>{company?.tax_label || 'TVA'} : {company.vat_number}</span>}
+              <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">
+                Devise / Currency
+              </label>
+              <select
+                value={currency}
+                onChange={e => setCurrency(e.target.value)}
+                className="w-full bg-[#09090b] border border-white/15 rounded-xl px-3 py-2 text-xs md:text-sm text-white focus:outline-none focus:border-fuchsia-500"
+              >
+                {CURRENCIES.map(c => (
+                  <option key={c.symbol} value={c.symbol}>{c.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">
+                Tax Label (Sales Tax / 消費税 / VAT)
+              </label>
+              <input
+                type="text"
+                value={taxLabel}
+                onChange={e => setTaxLabel(e.target.value)}
+                className="w-full bg-[#09090b] border border-white/15 rounded-xl px-3 py-2 text-xs md:text-sm text-white focus:outline-none focus:border-fuchsia-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">
+                Tax Rate (%)
+              </label>
+              <div className="relative">
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  value={taxRate}
+                  onChange={e => setTaxRate(Number(e.target.value) || 0)}
+                  className="w-full bg-[#09090b] border border-white/15 rounded-xl px-3 py-2 text-xs md:text-sm text-white focus:outline-none focus:border-fuchsia-500 pr-8"
+                />
+                <span className="absolute right-3 top-2.5 text-xs text-zinc-400">%</span>
               </div>
             </div>
-          </div>
 
-          <div className="text-left sm:text-right bg-slate-50 p-4 rounded-xl border border-slate-100 min-w-[220px] w-full sm:w-auto">
-            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-1">
-              Chantier & Client
-            </span>
-            <h3 className="text-sm font-black text-slate-900">{project.name}</h3>
-            <p className="text-xs text-slate-600 mt-0.5">{project.address}</p>
-            <p className="text-[11px] text-slate-400 mt-2">
-              Date : {new Date().toLocaleDateString('fr-FR')}
-            </p>
+            <div>
+              <label className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">
+                O&P Markup / Remise (%)
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={markupRate}
+                  onChange={e => setMarkupRate(Number(e.target.value) || 0)}
+                  placeholder="+ O&P %"
+                  className="w-full bg-[#09090b] border border-emerald-500/30 rounded-xl px-2.5 py-2 text-xs text-emerald-400 focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={discountRate}
+                  onChange={e => setDiscountRate(Number(e.target.value) || 0)}
+                  placeholder="- Remise %"
+                  className="w-full bg-[#09090b] border border-fuchsia-500/30 rounded-xl px-2.5 py-2 text-xs text-fuchsia-400 focus:outline-none focus:border-fuchsia-500"
+                />
+              </div>
+            </div>
           </div>
         </div>
+      )}
 
-        {/* TITRE DU DOCUMENT */}
-        <div className="my-6 text-center sm:text-left">
-          <div
-            className="inline-block px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider mb-2 text-white"
-            style={{ backgroundColor: primaryColor }}
-          >
-            {docType === 'internal' && '🛠️ Fiche Technique Interne — Atelier & Chantier'}
-            {docType === 'visit' && '👔 Rapport de Visite Technique'}
-            {docType === 'quote' && '💰 Devis Estimatif des Travaux'}
-          </div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900">
-            {docType === 'internal' && 'Détail des opérations, ventilation et temps estimé'}
-            {docType === 'visit' && 'Synthèse de visite & État des lieux'}
-            {docType === 'quote' && 'Proposition commerciale estimative'}
-          </h1>
-        </div>
-
-        {/* BANNIÈRE VENTILATION MÉTIER (Fiche Interne Uniquement) */}
-        {docType === 'internal' && analysis && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
-            <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-3 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center text-amber-600 shrink-0">
-                <Clock className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider block">Temps Total Estimé</span>
-                <span className="text-base font-black text-amber-950">
-                  {totalEstimatedHours > 0 ? `${totalEstimatedHours.toLocaleString('fr-FR')} heures` : 'À définir'}
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-purple-50/80 border border-purple-200 rounded-xl p-3 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center text-purple-600 shrink-0">
-                <Hammer className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-purple-800 uppercase tracking-wider block">Part Main-d&apos;œuvre HT</span>
-                <span className="text-base font-black text-purple-950">
-                  {totalLaborHT.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency}
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-600 shrink-0">
-                <Package className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">Part Fournitures HT</span>
-                <span className="text-base font-black text-emerald-950">
-                  {totalMaterialHT.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* SYNTHÈSE / ÉTAT DES LIEUX */}
-        {analysis?.summary && (
-          <div className="mb-6 bg-slate-50 p-4 sm:p-5 rounded-xl border border-slate-200">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-              {docType === 'internal' ? 'Description & Contexte chantier' : 'Objet & Constat initial'}
-            </h3>
-            <p className="text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">
-              {analysis.summary}
-            </p>
-          </div>
-        )}
-
-        {/* TABLEAU DES TRAVAUX / LOTS */}
-        <div className="space-y-5 mb-6">
-          {(analysis?.lots || []).map((lot, idx) => (
-            <div key={idx} className="border border-slate-200 rounded-xl overflow-hidden">
-              <div className="bg-slate-100 px-4 py-2.5 font-black text-xs text-slate-800 uppercase tracking-wider flex justify-between items-center">
-                <span>Lot {idx + 1} — {lot.name}</span>
-                {docType === 'quote' && (
-                  <span className="text-slate-600 font-bold">
-                    Sous-total : {lot.tasks.reduce((s, t) => {
-                      const q = parseNum(t.quantity);
-                      const p = parseNum(t.unit_price) || (parseNum(t.labor_price) + parseNum(t.material_price));
-                      return s + (q > 0 ? q * p : 0);
-                    }, 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency} HT
-                  </span>
-                )}
-              </div>
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/50 text-[11px] font-bold text-slate-500">
-                    <th className="p-3">Description de l&apos;ouvrage</th>
-                    <th className="p-3 w-28 text-center">Quantité</th>
-                    {docType === 'internal' && (
-                      <>
-                        <th className="p-3 w-24 text-right">M.O. HT</th>
-                        <th className="p-3 w-24 text-right">Fourn. HT</th>
-                        <th className="p-3 w-20 text-center">Temps</th>
-                      </>
-                    )}
-                    {docType === 'quote' && (
-                      <>
-                        <th className="p-3 w-28 text-right">P.U. HT ({currency})</th>
-                        <th className="p-3 w-32 text-right">Total HT ({currency})</th>
-                      </>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {lot.tasks.map((task, tIdx) => {
-                    const q = parseNum(task.quantity);
-                    const labor = parseNum(task.labor_price);
-                    const mat = parseNum(task.material_price);
-                    const p = parseNum(task.unit_price) || (labor + mat);
-                    const lineTotal = (q > 0 ? q : 0) * p;
-                    const hours = parseNum(task.estimated_hours);
-                    const desc = task.description || task.label || 'Prestation';
-
-                    return (
-                      <tr key={tIdx} className="hover:bg-slate-50/50">
-                        <td className="p-3">
-                          <p className="font-semibold text-slate-900">{desc}</p>
-                          {task.notes && (
-                            <p className="text-[11px] text-slate-500 mt-0.5">{task.notes}</p>
-                          )}
-                        </td>
-                        <td className="p-3 text-center">
-                          {q > 0 ? (
-                            <span className="font-bold text-slate-800">
-                              {q} <span className="text-slate-500 font-normal">{task.unit}</span>
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
-                              À mesurer
-                            </span>
-                          )}
-                        </td>
-                        {docType === 'internal' && (
-                          <>
-                            <td className="p-3 text-right font-medium text-purple-700">
-                              {labor > 0 ? `${labor.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} ${currency}` : '—'}
-                            </td>
-                            <td className="p-3 text-right font-medium text-emerald-700">
-                              {mat > 0 ? `${mat.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} ${currency}` : '—'}
-                            </td>
-                            <td className="p-3 text-center text-amber-800 font-semibold">
-                              {hours > 0 ? `${hours} h` : '—'}
-                            </td>
-                          </>
-                        )}
-                        {docType === 'quote' && (
-                          <>
-                            <td className="p-3 text-right text-slate-600 font-medium">
-                              {p.toLocaleString('fr-FR', { minimumFractionDigits: 2 })}
-                            </td>
-                            <td className="p-3 text-right font-black text-slate-900">
-                              {lineTotal.toLocaleString('fr-FR', { minimumFractionDigits: 2 })}
-                            </td>
-                          </>
-                        )}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ))}
-        </div>
-
-        {/* RÉCAPITULATIF FINANCIER (Devis & Fiche Interne) */}
-        {(docType === 'quote' || docType === 'internal') && (
-          <div className="flex justify-end mb-6">
-            <div className="w-full sm:w-80 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
-              <div className="flex justify-between text-slate-600">
-                <span>Total HT :</span>
-                <span className="font-bold">{totalHT.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency}</span>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>{tax1.name} ({tax1.rate} %) :</span>
-                <span>{tax1Amount.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency}</span>
-              </div>
-              {tax2 && (
-                <div className="flex justify-between text-slate-600">
-                  <span>{tax2.name} ({tax2.rate} %) :</span>
-                  <span>{tax2Amount.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency}</span>
+      {/* Main Document Preview */}
+      <div className="flex justify-center overflow-x-auto pb-12">
+        <div
+          ref={reportRef}
+          className="w-full max-w-[850px] bg-white text-zinc-900 rounded-2xl shadow-2xl p-8 md:p-12 transition-all border border-zinc-200"
+          style={{ minHeight: '1100px' }}
+        >
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row justify-between items-start gap-6 border-b border-zinc-200 pb-8">
+            <div>
+              <div className="flex items-center gap-3 mb-2">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-fuchsia-600 to-violet-600 flex items-center justify-center text-white font-black text-xl">
+                  B
                 </div>
-              )}
-              <div className="border-t border-slate-300 pt-2 flex justify-between text-sm font-black text-slate-900">
-                <span>TOTAL TTC :</span>
-                <span className="text-emerald-700">{totalTTC.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency}</span>
-              </div>
-              {docType === 'quote' && (
-                <div className="border-t border-dashed border-slate-200 pt-2 flex justify-between text-[11px] text-slate-500 font-medium">
-                  <span>Acompte 30 % à la commande :</span>
-                  <span>{deposit30.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {currency}</span>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* PRÉCONISATIONS & RÈGLES DE L'ART */}
-        {(analysis?.recommendations?.length || 0) > 0 && (
-          <div className="mb-6 border border-slate-200 rounded-xl p-4 sm:p-5 bg-white">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5 flex items-center gap-1.5">
-              <span>💡</span> Préconisations techniques & Normes applicables
-            </h3>
-            <ul className="space-y-1.5 text-xs text-slate-700">
-              {analysis?.recommendations.map((rec, idx) => (
-                <li key={idx} className="flex items-start gap-2">
-                  <span className="text-slate-400 font-bold">•</span>
-                  <span>{rec}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {/* CHECK-LIST & POINTS TECHNIQUES (Fiche Interne) */}
-        {docType === 'internal' && normalizedMissing.length > 0 && (
-          <div className="mb-6 bg-amber-50/60 border border-amber-200 rounded-xl p-4 sm:p-5">
-            <h3 className="text-xs font-black uppercase tracking-wider text-amber-900 mb-2.5 flex items-center gap-1.5">
-              <CheckSquare className="w-4 h-4 text-amber-700" /> Check-list de chantier & Points à vérifier
-            </h3>
-            <ul className="space-y-2 text-xs">
-              {normalizedMissing.map((item, idx) => (
-                <li key={idx} className="flex items-center gap-2">
-                  {item.checked ? (
-                    <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
-                  ) : (
-                    <Square className="w-4 h-4 text-slate-400 shrink-0" />
-                  )}
-                  <span className={item.checked ? 'line-through text-slate-400' : 'text-slate-800 font-medium'}>
-                    {item.text}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {/* RÉSERVES TECHNIQUES (Rapport de Visite) */}
-        {docType === 'visit' && pendingMissing.length > 0 && (
-          <div className="mb-6 bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-5">
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 mb-2.5 flex items-center gap-1.5">
-              <FileText className="w-4 h-4 text-slate-600" /> Réserves techniques & informations à confirmer
-            </h3>
-            <ul className="space-y-1.5 text-xs text-slate-600">
-              {pendingMissing.map((item, idx) => (
-                <li key={idx} className="flex items-start gap-2">
-                  <span className="text-slate-400 font-bold">—</span>
-                  <span>{item.text}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {/* TRANSCRIPTIONS BRUTES (Fiche Interne uniquement) */}
-        {docType === 'internal' && voiceNotes.length > 0 && (
-          <div className="mb-6 border border-slate-200 rounded-xl p-4 sm:p-5 bg-slate-50">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-1.5">
-              <span>🎙️</span> Notes vocales & transcriptions brutes ({voiceNotes.length})
-            </h3>
-            <div className="space-y-2.5">
-              {voiceNotes.map((note) => (
-                <div key={note.id} className="bg-white p-3 rounded-lg border border-slate-200 text-xs">
-                  <p className="text-[10px] text-slate-400 font-mono mb-1">
-                    {new Date(note.created_at).toLocaleString('fr-FR')}
-                  </p>
-                  <p className="text-slate-700 italic leading-relaxed">
-                    « {note.transcription} »
+                <div>
+                  <h1 className="text-xl font-black text-zinc-950 uppercase tracking-tight">
+                    {activeCompany?.company_name || 'CONTRACTING & MISSION-CRITICAL SOLUTIONS'}
+                  </h1>
+                  <p className="text-xs text-zinc-500 font-medium">
+                    {activeCompany?.siret ? `ID / License : ${activeCompany.siret}` : 'Industrial & Commercial Operations'}
                   </p>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* CADRE SIGNATURE POUR DEVIS */}
-        {docType === 'quote' && (
-          <div className="mt-8 border-t border-slate-200 pt-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
-              <div>
-                <p className="font-bold text-slate-900 mb-1">Pour l&apos;entreprise :</p>
-                <p className="text-[11px] text-slate-500 mb-10">Signature et cachet</p>
-                <div className="h-0.5 bg-slate-200 w-3/4"></div>
               </div>
-              <div className="border border-slate-300 rounded-xl p-4 bg-slate-50">
-                <p className="font-bold text-slate-900 mb-1">Bon pour accord et exécution des travaux :</p>
-                <p className="text-[10px] text-slate-500 mb-10">
-                  Date, mention manuscrite « Bon pour accord » et signature du client
+              <div className="text-xs text-zinc-600 space-y-0.5 mt-3">
+                {activeCompany?.address && <p>{activeCompany.address}</p>}
+                <p>
+                  {activeCompany?.phone && <span>Tél : {activeCompany.phone} </span>}
+                  {activeCompany?.email && <span>• Email : {activeCompany.email}</span>}
                 </p>
-                <div className="h-0.5 bg-slate-300 w-full"></div>
               </div>
             </div>
-          </div>
-        )}
 
-        {/* PIED DE PAGE LÉGAL */}
-        <div className="mt-10 pt-5 border-t border-slate-200 text-center text-[10px] text-slate-400 space-y-1.5">
-          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-slate-500">
-            <span className="font-semibold text-slate-700">{company?.company_name || 'Entreprise BTP'}</span>
-            {company?.siret && <span>• SIRET : {company.siret}</span>}
-            {company?.vat_number && <span>• N° {company?.tax_label || 'TVA'} : {company.vat_number}</span>}
-            {company?.insurance_name && (
-              <span className="flex items-center gap-1 text-emerald-700">
-                <ShieldCheck className="w-3 h-3" />
-                Assurance Décennale : {company.insurance_name}
-                {company.insurance_policy ? ` (Contrat n° ${company.insurance_policy})` : ''}
-                {company.insurance_coverage ? ` — ${company.insurance_coverage}` : ''}
+            <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 text-right min-w-[220px]">
+              <span className="inline-block px-2.5 py-0.5 bg-fuchsia-100 text-fuchsia-800 text-[11px] font-bold rounded-full mb-1.5 uppercase">
+                {activeTab === 'quote' && 'Scope & Quote / 御見積書'}
+                {activeTab === 'client' && 'Executive Summary / 概要'}
+                {activeTab === 'internal' && 'Cost Breakdown / 原価内訳'}
               </span>
-            )}
+              <p className="text-sm font-bold text-zinc-900">REF DEV-{project.id.slice(0, 8).toUpperCase()}</p>
+              <p className="text-xs text-zinc-500 mt-1">
+                Date : {new Date(project.created_at).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' })}
+              </p>
+              <p className="text-xs text-zinc-500">Validity : 30 Days</p>
+            </div>
           </div>
 
-          {company?.footer_notes && (
-            <p className="text-slate-500 italic max-w-2xl mx-auto">{company.footer_notes}</p>
+          {/* Client & Jobsite Info */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 my-6 p-4 bg-zinc-50 border border-zinc-200 rounded-xl">
+            <div>
+              <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Client / Contractor</p>
+              <p className="text-sm font-bold text-zinc-900">{project.client_name || 'Client Direct / GC'}</p>
+              {project.client_email && <p className="text-xs text-zinc-600">{project.client_email}</p>}
+              {project.client_phone && <p className="text-xs text-zinc-600">{project.client_phone}</p>}
+            </div>
+
+            <div>
+              <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Jobsite Location</p>
+              <p className="text-sm font-bold text-zinc-900">{project.name}</p>
+              <p className="text-xs text-zinc-600 flex items-center gap-1 mt-0.5">
+                <MapPin className="w-3.5 h-3.5 text-fuchsia-600 shrink-0" />
+                <span>{project.address || 'Facility Site Location'}</span>
+              </p>
+            </div>
+          </div>
+
+          {/* Project Summary */}
+          {data.summary && (
+            <div className="mb-6">
+              <h2 className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">Scope Summary</h2>
+              {isEditMode ? (
+                <textarea
+                  value={data.summary || ''}
+                  onChange={e => setData(prev => ({ ...prev, summary: e.target.value }))}
+                  rows={3}
+                  className="w-full bg-zinc-50 border border-fuchsia-400 rounded-xl p-3 text-xs text-zinc-900 focus:outline-none"
+                />
+              ) : (
+                <p className="text-xs text-zinc-700 leading-relaxed bg-zinc-50 p-3.5 rounded-xl border border-zinc-200">
+                  {data.summary}
+                </p>
+              )}
+            </div>
           )}
 
-          {company?.show_blixxor_badge !== false && (
-            <p className="text-slate-400 text-[9px] pt-1">
-              Document généré avec <span className="font-semibold text-slate-600">Blixxor</span> — Logiciel de chiffrage et suivi de chantier.
-            </p>
+          {/* TAB 1: QUOTE VIEW */}
+          {activeTab === 'quote' && (
+            <div className="space-y-6">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b-2 border-zinc-900 text-[11px] font-black uppercase text-zinc-800">
+                      <th className="py-2.5 px-3">Scope Item / Description</th>
+                      <th className="py-2.5 px-2 text-center w-16">Qty</th>
+                      <th className="py-2.5 px-2 text-center w-24">Unit</th>
+                      <th className="py-2.5 px-3 text-right w-32">Unit Price</th>
+                      <th className="py-2.5 px-3 text-right w-36">Total</th>
+                      {isEditMode && <th className="py-2.5 px-1 text-center w-10"></th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-200 text-xs">
+                    {(data.lots || []).map((lot, lotIndex) => (
+                      <React.Fragment key={lotIndex}>
+                        <tr className="bg-zinc-100 font-bold text-zinc-900">
+                          <td colSpan={isEditMode ? 6 : 5} className="py-2 px-3">
+                            <div className="flex items-center justify-between">
+                              {isEditMode ? (
+                                <input
+                                  type="text"
+                                  value={lot.category}
+                                  onChange={e => handleLotCategoryChange(lotIndex, e.target.value)}
+                                  className="bg-white border border-fuchsia-300 rounded px-2 py-1 text-xs font-bold text-zinc-900 w-2/3"
+                                />
+                              ) : (
+                                <span>{lot.category}</span>
+                              )}
+                              {isEditMode && (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    onClick={() => handleAddTask(lotIndex)}
+                                    className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteLot(lotIndex)}
+                                    className="p-1 text-rose-600 hover:bg-rose-50 rounded"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+
+                        {lot.tasks.map((task, taskIndex) => {
+                          const qty = Number(task.quantity) || 1;
+                          const up = Number(task.unit_price) || 0;
+                          const lineTotal = up > 0 ? qty * up : (Number(task.labor_cost) || 0) + (Number(task.material_cost) || 0);
+
+                          return (
+                            <tr key={taskIndex} className="hover:bg-zinc-50 transition-colors">
+                              <td className="py-2.5 px-3">
+                                {isEditMode ? (
+                                  <div className="space-y-1">
+                                    <input
+                                      type="text"
+                                      value={task.task}
+                                      onChange={e => handleTaskChange(lotIndex, taskIndex, 'task', e.target.value)}
+                                      className="w-full bg-white border border-zinc-300 rounded px-2 py-1 text-xs font-medium text-zinc-900"
+                                      placeholder="Scope item"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={task.description || task.notes || ''}
+                                      onChange={e => handleTaskChange(lotIndex, taskIndex, 'description', e.target.value)}
+                                      className="w-full bg-white border border-zinc-200 rounded px-2 py-0.5 text-[11px] text-zinc-600"
+                                      placeholder="Specifications"
+                                    />
+                                  </div>
+                                ) : (
+                                  <div>
+                                    <p className="font-semibold text-zinc-900">{task.task}</p>
+                                    {(task.description || task.notes) && (
+                                      <p className="text-[11px] text-zinc-500 mt-0.5">{task.description || task.notes}</p>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="py-2.5 px-2 text-center">
+                                {isEditMode ? (
+                                  <input
+                                    type="number"
+                                    min="0.1"
+                                    step="0.1"
+                                    value={task.quantity || 1}
+                                    onChange={e => handleTaskChange(lotIndex, taskIndex, 'quantity', parseFloat(e.target.value) || 0)}
+                                    className="w-14 bg-white border border-zinc-300 rounded px-1 py-1 text-xs text-center font-bold text-zinc-900"
+                                  />
+                                ) : (
+                                  <span className="font-medium text-zinc-800">{qty}</span>
+                                )}
+                              </td>
+
+                              <td className="py-2.5 px-2 text-center">
+                                {isEditMode ? (
+                                  <input
+                                    type="text"
+                                    list="unit-presets"
+                                    value={task.unit || 'EA'}
+                                    onChange={e => handleTaskChange(lotIndex, taskIndex, 'unit', e.target.value)}
+                                    className="w-24 bg-white border border-zinc-300 rounded px-1.5 py-1 text-xs text-center font-bold text-zinc-900 uppercase"
+                                  />
+                                ) : (
+                                  <span className="text-zinc-600 uppercase font-bold text-[11px]">{task.unit || 'EA'}</span>
+                                )}
+                              </td>
+
+                              <td className="py-2.5 px-3 text-right">
+                                {isEditMode ? (
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={task.unit_price || 0}
+                                    onChange={e => handleTaskChange(lotIndex, taskIndex, 'unit_price', parseFloat(e.target.value) || 0)}
+                                    className="w-28 bg-white border border-zinc-300 rounded px-2 py-1 text-xs text-right font-bold text-zinc-900"
+                                  />
+                                ) : (
+                                  <span className="font-medium text-zinc-800">{formatMoney(up, currency)}</span>
+                                )}
+                              </td>
+
+                              <td className="py-2.5 px-3 text-right font-bold text-zinc-900">
+                                {formatMoney(lineTotal, currency)}
+                              </td>
+
+                              {isEditMode && (
+                                <td className="py-2.5 px-1 text-center">
+                                  <button
+                                    onClick={() => handleDeleteTask(lotIndex, taskIndex)}
+                                    className="p-1 text-zinc-400 hover:text-rose-600 rounded"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </React.Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {isEditMode && (
+                <button
+                  onClick={handleAddLot}
+                  className="w-full py-2.5 border-2 border-dashed border-zinc-300 hover:border-fuchsia-500 rounded-xl text-xs font-bold text-zinc-600 hover:text-fuchsia-600 flex items-center justify-center gap-2 transition-all"
+                >
+                  <Plus className="w-4 h-4" /> Add Scope Category / Lot de travaux
+                </button>
+              )}
+
+              {/* Totals */}
+              <div className="flex justify-end pt-4 border-t border-zinc-200">
+                <div className="w-full sm:w-80 space-y-2 text-xs">
+                  <div className="flex justify-between py-1 text-zinc-600">
+                    <span>Gross Subtotal</span>
+                    <span className="font-semibold text-zinc-900">{formatMoney(totals.subtotalRaw, currency)}</span>
+                  </div>
+
+                  {totals.markupAmount > 0 && (
+                    <div className="flex justify-between py-1 text-emerald-600 font-medium">
+                      <span>Overhead & Profit (+{markupRate}%)</span>
+                      <span>+{formatMoney(totals.markupAmount, currency)}</span>
+                    </div>
+                  )}
+
+                  {totals.discountAmount > 0 && (
+                    <div className="flex justify-between py-1 text-fuchsia-600 font-medium">
+                      <span>Discount (-{discountRate}%)</span>
+                      <span>-{formatMoney(totals.discountAmount, currency)}</span>
+                    </div>
+                  )}
+
+                  <div className="flex justify-between py-1 border-t border-zinc-100 font-bold text-zinc-900">
+                    <span>Net Subtotal</span>
+                    <span>{formatMoney(totals.netSubtotal, currency)}</span>
+                  </div>
+
+                  <div className="flex justify-between py-1 text-zinc-600">
+                    <span>{taxLabel} ({taxRate}%)</span>
+                    <span className="font-semibold text-zinc-900">{formatMoney(totals.taxAmount, currency)}</span>
+                  </div>
+
+                  <div className="flex justify-between py-2 border-t-2 border-zinc-900 text-sm font-black text-zinc-950">
+                    <span>GRAND TOTAL</span>
+                    <span className="text-fuchsia-600">{formatMoney(totals.grandTotal, currency)}</span>
+                  </div>
+
+                  <div className="p-3 bg-zinc-50 border border-zinc-200 rounded-xl space-y-1 text-[11px] text-zinc-600 mt-2">
+                    <p className="font-bold text-zinc-900">Payment Terms :</p>
+                    <p>• Initial Deposit (30%) : <strong className="text-zinc-950">{formatMoney(totals.deposit30, currency)}</strong></p>
+                    <p>• Balance due upon scope completion.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
+
+          {/* TAB 2: CLIENT SYNTHESIS */}
+          {activeTab === 'client' && (
+            <div className="space-y-6">
+              {data.recommendations && data.recommendations.length > 0 && (
+                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
+                  <h3 className="text-xs font-bold text-emerald-900 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    Quality & Engineering Specifications
+                  </h3>
+                  <ul className="text-xs text-emerald-800 space-y-1.5 list-disc list-inside">
+                    {data.recommendations.map((rec, idx) => (
+                      <li key={idx}>{rec}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {data.materials && data.materials.length > 0 && (
+                <div className="p-4 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <h3 className="text-xs font-bold text-zinc-800 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-fuchsia-600" />
+                    Approved Materials & Components
+                  </h3>
+                  <ul className="text-xs text-zinc-700 space-y-1.5 list-disc list-inside">
+                    {data.materials.map((mat, idx) => (
+                      <li key={idx}>{mat}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {data.timeline_weeks && (
+                <div className="p-4 bg-violet-50 border border-violet-200 rounded-xl flex items-center gap-3">
+                  <Clock className="w-5 h-5 text-violet-600 shrink-0" />
+                  <div>
+                    <h3 className="text-xs font-bold text-violet-900 uppercase">Estimated Timeline</h3>
+                    <p className="text-xs text-violet-800">{data.timeline_weeks} weeks from notice to proceed.</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: INTERNAL DEBOURSE */}
+          {activeTab === 'internal' && (
+            <div className="space-y-6">
+              <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl">
+                <h3 className="text-xs font-bold text-amber-900 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600" />
+                  Internal Cost Breakdown & Gross Margin
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-3">
+                  <div className="bg-white p-3 rounded-lg border border-amber-200">
+                    <p className="text-[11px] text-zinc-500 uppercase font-semibold">Total Labor Cost</p>
+                    <p className="text-base font-black text-zinc-900">{formatMoney(totals.totalLabor, currency)}</p>
+                    <p className="text-[10px] text-zinc-400 mt-0.5">{totals.totalHours} estimated hours</p>
+                  </div>
+
+                  <div className="bg-white p-3 rounded-lg border border-amber-200">
+                    <p className="text-[11px] text-zinc-500 uppercase font-semibold">Materials & Procurement</p>
+                    <p className="text-base font-black text-zinc-900">{formatMoney(totals.totalMaterials, currency)}</p>
+                  </div>
+
+                  <div className="bg-white p-3 rounded-lg border border-amber-200">
+                    <p className="text-[11px] text-zinc-500 uppercase font-semibold">Gross Profit</p>
+                    <p className="text-base font-black text-emerald-600">
+                      {formatMoney(totals.netSubtotal - (totals.totalLabor + totals.totalMaterials), currency)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {data.risks && data.risks.length > 0 && (
+                <div className="p-4 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <h3 className="text-xs font-bold text-zinc-800 uppercase tracking-wider mb-2">Jobsite Hazards & Engineering Risks</h3>
+                  <ul className="text-xs text-zinc-700 space-y-1 list-disc list-inside">
+                    {data.risks.map((risk, idx) => (
+                      <li key={idx}>{risk}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          <datalist id="unit-presets">
+            {COMMON_UNITS.map((u, i) => (
+              <option key={i} value={u.value}>{u.label}</option>
+            ))}
+          </datalist>
+
+          {/* Signatures */}
+          <div className="grid grid-cols-2 gap-8 pt-8 mt-8 border-t border-zinc-200 text-xs">
+            <div>
+              <p className="font-bold text-zinc-900">Contractor / Subcontractor</p>
+              <p className="text-[11px] text-zinc-500 mt-1">Authorized Signature</p>
+              <div className="h-16 border-b border-dashed border-zinc-300 mt-2"></div>
+            </div>
+
+            <div>
+              <p className="font-bold text-zinc-900">Client Representative</p>
+              <p className="text-[11px] text-zinc-500 mt-1">Approved & Accepted</p>
+              <div className="h-16 border-b border-dashed border-zinc-300 mt-2"></div>
+            </div>
+          </div>
         </div>
       </div>
-
-      {/* MODALE DE PARTAGE */}
-      {docType !== 'internal' && (
-        <ShareModal
-          isOpen={isShareOpen}
-          onClose={() => setIsShareOpen(false)}
-          docType={docType}
-          projectId={project.id}
-          projectName={project.name}
-          companyName={company?.company_name || 'Votre Artisan'}
-          clientName={project.client_name}
-          clientPhone={project.client_phone}
-          clientEmail={project.client_email}
-          totalTTC={totalTTC}
-          currency={currency}
-        />
-      )}
     </div>
   );
 }
