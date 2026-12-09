@@ -101,8 +101,7 @@ export async function generateProjectAnalysisAction(projectId: string) {
       .map((r: any) => `- ${r.role}: ${r.hourly_rate} ${currencySymbol}/${r.unit || "h"}`)
       .join("\n");
 
-    const systemPrompt = `Tu es l'estimateur métreur BTP d'élite de Blixxor.
-Analyse les notes terrain et génère un chiffrage technique et financier hautement rentable et structuré en JSON pur.
+    const systemPrompt = `Tu es l'estimateur métreur BTP d'élite de Blixxor. Réponds UNIQUEMENT avec un objet JSON valide, sans aucun texte introductif, sans balises markdown, commençant directement par { et finissant par }.
 
 BARÈME MÉTIER DE L'ENTREPRISE :
 - Devise : ${currencySymbol}
@@ -151,7 +150,7 @@ Structure JSON obligatoire :
 }`;
 
     const completion = await groq.chat.completions.create({
-      model: "openai/gpt-oss-120b",
+      model: "qwen/qwen3.8-27b",
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: `Voici les notes terrain brutes :\n${transcriptions}` },
