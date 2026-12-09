@@ -1,4 +1,4 @@
-﻿// app/projects/[id]/actions.ts
+// app/projects/[id]/actions.ts
 "use server";
 
 import { createClient } from "@/utils/supabase/server";
@@ -176,22 +176,26 @@ Structure JSON obligatoire :
       ...lot,
       tasks: (lot.tasks || []).map((t: any) => {
         const qty = Math.max(0.01, Number(t.quantity) || 1);
-        const hours = Math.max(0, Number(t.estimated_hours ?? t.hours) || 0);
-        const laborPrice = t.labor_price !== undefined && t.labor_price > 0 && hours === 0
-          ? Number(t.labor_price)
-          : Math.round(hours * defaultHourlyRate * 100) / 100;
-        const matPrice = Number(t.material_price ?? t.material_cost) || 0;
-        const debourseUnit = laborPrice + matPrice;
-        const unitPrice = t.unit_price && t.unit_price > debourseUnit
-          ? Number(t.unit_price)
-          : Math.round((debourseUnit / marginDivisor) * 100) / 100;
+        const totalHours = Math.max(0, Number(t.estimated_hours ?? t.total_hours ?? t.hours) || 0);
+        const totalMat = Math.max(0, Number(t.material_price ?? t.total_material_cost ?? t.material_cost) || 0);
+
+        // Déboursé sec calculé
+        const totalLabor = totalHours * defaultHourlyRate;
+        const totalDebourse = totalLabor + totalMat;
+        const totalPrice = totalDebourse / marginDivisor;
+
+        // Prix unitaires stricts ramenés à la quantité
+        const laborUnit = Math.round((totalLabor / qty) * 100) / 100;
+        const matUnit = Math.round((totalMat / qty) * 100) / 100;
+        const hoursUnit = Math.round((totalHours / qty) * 100) / 100;
+        const unitPrice = Math.round((totalPrice / qty) * 100) / 100;
 
         return {
           ...t,
           quantity: qty,
-          estimated_hours: hours,
-          labor_price: laborPrice,
-          material_price: matPrice,
+          estimated_hours: hoursUnit,
+          labor_price: laborUnit,
+          material_price: matUnit,
           unit_price: unitPrice,
         };
       })
