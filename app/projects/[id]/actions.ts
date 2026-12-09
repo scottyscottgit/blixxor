@@ -1,12 +1,13 @@
-﻿"use server";
+﻿// app/projects/[id]/actions.ts
+"use server";
 
 import { createClient } from "@/utils/supabase/server";
-import Groq from "groq-sdk";
 import { revalidatePath } from "next/cache";
+import Groq from "groq-sdk";
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
-// 1. SUPPRIMER UN MÉDIA OU UNE NOTE
+// 1. SUPPRIMER UN MÉDIA (Photo, Audio, Note)
 export async function deleteMediaAction(mediaId: string, projectId: string) {
   const supabase = await createClient();
   const { error } = await supabase.from("media").delete().eq("id", mediaId);
@@ -15,7 +16,7 @@ export async function deleteMediaAction(mediaId: string, projectId: string) {
   return { success: true };
 }
 
-// 2. MODIFIER LE TEXTE / COMMENTAIRE D'UN MÉDIA
+// 2. METTRE À JOUR LE COMMENTAIRE D'UN MÉDIA
 export async function updateMediaCommentAction(mediaId: string, projectId: string, comment: string) {
   const supabase = await createClient();
   const { error } = await supabase.from("media").update({ comment }).eq("id", mediaId);
@@ -45,7 +46,6 @@ export async function transcribeAudioAction(mediaId: string, projectId: string, 
       .eq("id", mediaId);
 
     if (updateError) throw updateError;
-
     revalidatePath(`/projects/${projectId}`);
     return { success: true, text };
   } catch (err: any) {
@@ -54,7 +54,7 @@ export async function transcribeAudioAction(mediaId: string, projectId: string, 
   }
 }
 
-// 4. ANALYSE ET CHIFFRAGE DU PROJET PAR LOTS
+// 4. GÉNÉRER LE CHIFFRAGE IA PAR LOTS STRUCTURÉS AVEC LE BARÈME MÉTIER
 export async function generateProjectAnalysisAction(projectId: string) {
   const supabase = await createClient();
 
@@ -72,79 +72,131 @@ export async function generateProjectAnalysisAction(projectId: string) {
       .filter(Boolean)
       .join("\n\n---\n\n");
 
-    if (!transcriptions || transcriptions.trim().length < 5) {
-      return { error: "Pas assez de notes pour générer une analyse." };
+    if (!transcriptions) {
+      return { error: "Aucune note vocale ou texte disponible pour analyser ce chantier." };
     }
 
-    const systemPrompt = `Tu es un métreur et économiste BTP expert en devis et fiches chantiers.
-Tu analyses les notes de chantier pour découper les travaux par corps d'état (Lots) et calculer chaque tâche avec précision.
-Tu dois IMPÉRATIVEMENT répondre uniquement avec un objet JSON pur et valide sans markdown.
+    // Récupérer le Barème Métier et les réglages de l'entreprise
+    const { data: companySettings } = await supabase
+      .from("company_settings")
+      .select("*")
+      .eq("id", "default")
+      .maybeSingle();
 
-Format JSON attendu :
+    const currencySymbol = companySettings?.currency || "USD";
+    const defaultTaxLabel = companySettings?.tax_label || "TVA / Sales Tax";
+    const targetMargin = companySettings?.target_margin_percent ?? 30;
+    const defaultOpMarkup = companySettings?.default_op_markup ?? 1.20;
+    const vatRate = typeof companySettings?.default_vat_rate === "number" ? companySettings.default_vat_rate : 10;
+
+    const laborRates = companySettings?.labor_rates && Array.isArray(companySettings.labor_rates) && companySettings.labor_rates.length > 0
+      ? companySettings.labor_rates
+      : [
+          { role: "Chef d'équipe / Lead Craftsman", hourly_rate: 65, unit: "hr" },
+          { role: "Compagnon / Journeyman", hourly_rate: 48, unit: "hr" },
+          { role: "Apprenti / Apprentice", hourly_rate: 28, unit: "hr" }
+        ];
+
+    const ratesFormatted = laborRates
+      .map((r: any) => `- ${r.role}: ${r.hourly_rate} ${currencySymbol}/${r.unit || "h"}`)
+      .join("\n");
+
+    const systemPrompt = `Tu es l'estimateur métreur BTP d'élite de Blixxor.
+Analyse les notes terrain et génère un chiffrage technique et financier hautement rentable et structuré en JSON pur.
+
+BARÈME MÉTIER DE L'ENTREPRISE :
+- Devise : ${currencySymbol}
+- Taxe applicable : ${defaultTaxLabel} (${vatRate}%)
+- Marge brute cible (« In the Black ») : ${targetMargin}% minimum
+- Coefficient de majoration O&P (Overhead & Profit) : x${defaultOpMarkup}
+- Taux horaires de référence de la main-d'œuvre :
+${ratesFormatted}
+
+RÈGLES DE CHIFFRAGE :
+1. Pour chaque tâche, estime :
+   - "estimated_hours" : temps de main-d'œuvre nécessaire par unité d'ouvrage
+   - "labor_price" : déboursé sec main-d'œuvre unitaire (heures x taux horaire applicable)
+   - "material_price" : déboursé sec fournitures/consommables unitaire
+   - "unit_price" : prix de vente unitaire H.T. facturé au client, calculé pour garantir au moins ${targetMargin}% de marge brute au-dessus du déboursé sec (labor_price + material_price).
+2. "quantity" doit être un nombre strictement positif réaliste.
+3. "unit" doit correspondre aux standards du corps d'état (m², ml, u, forfait, LF, SF, EA, CY, etc.).
+
+Structure JSON obligatoire :
 {
-  "summary": "Synthèse globale de la rénovation de l'appartement T3",
+  "summary": "Résumé exécutif des travaux",
   "lots": [
     {
-      "name": "Sols & Parquet",
+      "name": "Nom du Lot (ex: Démolition, Plomberie, Électricité, Finitions)",
       "tasks": [
         {
-          "description": "Dépose moquette collée et évacuation déchetterie",
-          "quantity": 38,
+          "description": "Désignation précise de l'ouvrage",
+          "quantity": 10,
           "unit": "m²",
-          "labor_price": 12,
-          "material_price": 3,
-          "unit_price": 15,
-          "estimated_hours": 4,
-          "notes": "Y compris traitement des déchets"
-        },
-        {
-          "description": "Ragréage autolissant fibré",
-          "quantity": 38,
-          "unit": "m²",
-          "labor_price": 15,
-          "material_price": 13,
-          "unit_price": 28,
-          "estimated_hours": 4.5,
-          "notes": "Primaire d'accrochage inclus"
+          "labor_price": 45,
+          "material_price": 25,
+          "unit_price": 70,
+          "estimated_hours": 3.5,
+          "notes": "Remarque technique ou DTU"
         }
       ]
     }
   ],
   "missing_info": [
-    "Métré linéaire exact des plinthes à mesurer sur place"
+    { "text": "Mesure ou confirmation manquante", "checked": false }
   ],
   "recommendations": [
-    "DTU 51.11 : Contrôler le taux d'humidité de la dalle béton avant pose du parquet.",
-    "NF C 15-100 : Consigner le tableau avant dépose de l'ancien coffret."
-  ]
+    "Recommandation technique ou normative"
+  ],
+  "vat_rate": ${vatRate}
 }`;
 
-    const userPrompt = `Voici les notes de visite du chantier :\n${transcriptions}\n\nVentile tous les travaux par lots (Sols, Murs/Plafonds, Cloisons/Menuiserie, Électricité/Plomberie) avec quantités, prix HT moyens France 2024 et heures prévisionnelles.`;
-
     const completion = await groq.chat.completions.create({
+      model: "openai/gpt-oss-120b",
       messages: [
         { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
+        { role: "user", content: `Voici les notes terrain brutes :\n${transcriptions}` },
       ],
-      model: "openai/gpt-oss-120b",
+      response_format: { type: "json_object" },
       temperature: 0.1,
     });
 
-    const rawContent = completion.choices[0]?.message?.content;
-    if (!rawContent) throw new Error("Réponse vide de l'IA.");
+    const responseContent = completion.choices[0]?.message?.content;
+    if (!responseContent) throw new Error("Réponse vide de Groq");
 
-    const cleanJson = rawContent.replace(/```json\n?|```/g, "").trim();
-    const analysis = JSON.parse(cleanJson);
+    const analysis = JSON.parse(responseContent);
 
-    // Normalisation au cas où l'IA renvoie un tableau 'tasks' au lieu de 'lots'
-    let formattedLots = analysis.lots;
-    if (!formattedLots || !Array.isArray(formattedLots) || formattedLots.length === 0) {
-      if (Array.isArray(analysis.tasks)) {
-        formattedLots = [{ name: "Travaux Généraux", tasks: analysis.tasks }];
-      } else {
-        formattedLots = [];
-      }
+    let rawLots = analysis.lots;
+    if (!rawLots || !Array.isArray(rawLots) || rawLots.length === 0) {
+      rawLots = Array.isArray(analysis.tasks) ? [{ name: "Travaux Généraux", tasks: analysis.tasks }] : [];
     }
+
+    const defaultHourlyRate = Number(laborRates[1]?.hourly_rate || laborRates[0]?.hourly_rate) || 48;
+    const marginDivisor = Math.max(0.1, 1 - (targetMargin / 100));
+
+    const formattedLots = rawLots.map((lot: any) => ({
+      ...lot,
+      tasks: (lot.tasks || []).map((t: any) => {
+        const qty = Math.max(0.01, Number(t.quantity) || 1);
+        const hours = Math.max(0, Number(t.estimated_hours ?? t.hours) || 0);
+        const laborPrice = t.labor_price !== undefined && t.labor_price > 0 && hours === 0
+          ? Number(t.labor_price)
+          : Math.round(hours * defaultHourlyRate * 100) / 100;
+        const matPrice = Number(t.material_price ?? t.material_cost) || 0;
+        const debourseUnit = laborPrice + matPrice;
+        const unitPrice = t.unit_price && t.unit_price > debourseUnit
+          ? Number(t.unit_price)
+          : Math.round((debourseUnit / marginDivisor) * 100) / 100;
+
+        return {
+          ...t,
+          quantity: qty,
+          estimated_hours: hours,
+          labor_price: laborPrice,
+          material_price: matPrice,
+          unit_price: unitPrice,
+        };
+      })
+    }));
 
     const { error: upsertError } = await supabase
       .from("project_analyses")
@@ -169,5 +221,45 @@ Format JSON attendu :
   } catch (error: any) {
     console.error("Erreur chiffrage IA:", error);
     return { error: error.message || "Erreur lors du chiffrage." };
+  }
+}
+
+// 5. ENREGISTRER L'ÉDITION MANUELLE DU CHIFFRAGE (Quantités, Prix, Lots, TVA)
+export async function updateProjectAnalysisAction(
+  projectId: string,
+  updatedData: {
+    lots: any[];
+    summary?: string;
+    vat_rate?: number;
+    discount_rate?: number;
+    missing_info?: any[];
+    recommendations?: string[];
+  }
+) {
+  const supabase = await createClient();
+  try {
+    const { error } = await supabase
+      .from("project_analyses")
+      .upsert(
+        {
+          project_id: projectId,
+          lots: updatedData.lots,
+          summary: updatedData.summary ?? "",
+          missing_info: updatedData.missing_info ?? [],
+          recommendations: updatedData.recommendations ?? [],
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "project_id" }
+      );
+
+    if (error) throw new Error(`Supabase DB Update: ${error.message}`);
+
+    revalidatePath(`/projects/${projectId}`);
+    revalidatePath(`/projects/${projectId}/report`);
+
+    return { success: true };
+  } catch (error: any) {
+    console.error("Erreur mise à jour devis:", error);
+    return { error: error.message || "Erreur lors de la sauvegarde du devis." };
   }
 }

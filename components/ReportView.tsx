@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { updateProjectAnalysisAction } from '@/app/projects/[id]/actions';
 import { saveProjectDetailToCache, getProjectDetailFromCache } from '@/lib/offlineCache';
+import InTheBlackBanner from '@/components/InTheBlackBanner';
 
 export interface CompanySettings {
   company_name?: string;
@@ -33,6 +34,10 @@ export interface CompanySettings {
   logo_url?: string;
   default_tva?: number;
   payment_details?: string;
+  target_margin_percent?: number;
+  default_op_markup?: number;
+  overtime_multiplier?: number;
+  labor_rates?: Array<{ id: string; role: string; hourly_rate: number; unit: string }>;
 }
 
 export interface ProjectMetadata {
@@ -54,6 +59,9 @@ export interface TaskItem {
   unit?: string;
   labor_cost?: number;
   material_cost?: number;
+  labor_price?: number;
+  material_price?: number;
+  estimated_hours?: number;
   unit_price?: number;
   hours?: number;
 }
@@ -209,15 +217,15 @@ export default function ReportView({
           lot.tasks.forEach(t => {
             const qty = Number(t.quantity) || 1;
             const unitP = Number(t.unit_price) || 0;
-            const laborC = Number(t.labor_cost) || 0;
-            const matC = Number(t.material_cost) || 0;
-            const hrs = Number(t.hours) || 0;
+            const laborC = Number(t.labor_cost ?? t.labor_price) || 0;
+            const matC = Number(t.material_cost ?? t.material_price) || 0;
+            const hrs = Number(t.hours ?? t.estimated_hours) || 0;
 
             const lineTotal = unitP > 0 ? qty * unitP : laborC + matC;
             subtotalRaw += lineTotal;
-            totalLabor += laborC;
-            totalMaterials += matC;
-            totalHours += hrs;
+            totalLabor += laborC * qty;
+            totalMaterials += matC * qty;
+            totalHours += hrs * qty;
           });
         }
       });
@@ -520,6 +528,16 @@ export default function ReportView({
           </button>
         </div>
       </div>
+
+            {/* 💎 Bandeau Dynamique de Rentabilité « In the Black » */}
+      <InTheBlackBanner
+        netSubtotal={totals.netSubtotal}
+        totalLabor={totals.totalLabor}
+        totalMaterials={totals.totalMaterials}
+        targetMarginPercent={(activeCompany as any)?.target_margin_percent ?? 30}
+        currency={currency}
+        formatMoney={formatMoney}
+      />
 
       {/* Global Market Engine, Currency, Tax & Markup Bar */}
       {isEditMode && (
