@@ -60,3 +60,9 @@ Chaque pays doit passer une batterie de tests unitaires sur chantier réel avant
 - [ ] Batterie de 5 prompts tests automatisés exécutés et réussis sur chaque pays ci-dessus.
 - [ ] Zéro écart de calcul possible (le moteur déterministe prévaut sur toute réponse IA).
 - [ ] Signature électronique 1-click validée juridiquement par pays.
+---
+
+## 4. SÉCURITÉ & INTÉGRITÉ DES AVENANTS (OPTION A)
+- [ ] Remplacer les policies RLS `USING (true)` de `project_change_orders` par un accès limité au propriétaire du chantier (auth.uid()).
+- [ ] Rendre un avenant au statut `signed` non modifiable (policy UPDATE bloquée ou trigger).
+- [ ] Numérotation automatique `order_number` par chantier (N°1, N°2, N°3...).
