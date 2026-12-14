@@ -2,6 +2,7 @@
 
 import { useRef, useState, useEffect } from "react";
 import { Eraser, Check, X, PenTool } from "lucide-react";
+import { hapticClick, hapticSuccess } from "@/lib/haptics";
 
 interface SignaturePadProps {
   onConfirm: (signatureDataUrl: string) => void;
@@ -41,6 +42,7 @@ export default function SignaturePad({ onConfirm, onCancel }: SignaturePadProps)
     const pos = getPos(e);
     isDrawing.current = true;
     setIsEmpty(false);
+    hapticClick();
     ctx.beginPath();
     ctx.moveTo(pos.x, pos.y);
   };
@@ -64,11 +66,13 @@ export default function SignaturePad({ onConfirm, onCancel }: SignaturePadProps)
     if (!canvas || !ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     setIsEmpty(true);
+    hapticClick();
   };
 
   const confirm = () => {
     const canvas = canvasRef.current;
     if (!canvas || isEmpty) return;
+    hapticSuccess();
     onConfirm(canvas.toDataURL("image/png"));
   };
 
@@ -103,7 +107,7 @@ export default function SignaturePad({ onConfirm, onCancel }: SignaturePadProps)
         </button>
         <button
           type="button"
-          onClick={onCancel}
+          onClick={() => { hapticClick(); onCancel(); }}
           className="flex-1 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 text-xs font-bold hover:border-red-500/60 hover:text-red-300 transition-all flex items-center justify-center gap-1.5"
         >
           <X className="w-3.5 h-3.5" /> Annuler

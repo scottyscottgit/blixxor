@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Plus, CheckCircle2, Clock, PenTool, Loader2, X, FileSignature, Eye, ShieldCheck, Calendar, UserCheck } from "lucide-react";
 import SignaturePad from "@/components/SignaturePad";
+import { hapticClick } from "@/lib/haptics";
 import { createChangeOrderAction, signChangeOrderAction } from "@/app/projects/[id]/changeOrderActions";
 
 interface ChangeOrder {
@@ -107,7 +108,7 @@ export default function ChangeOrdersSection({
         </div>
 
         <button
-          onClick={() => setIsCreateModalOpen(true)}
+          onClick={() => { hapticClick(); setIsCreateModalOpen(true); }}
           className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white font-bold text-xs shadow-lg shadow-fuchsia-500/25 hover:opacity-95 active:scale-[0.98] transition-all flex items-center gap-1.5"
         >
           <Plus className="w-4 h-4" /> Nouvel Avenant
@@ -176,14 +177,14 @@ export default function ChangeOrdersSection({
 
                   {isSigned ? (
                     <button
-                      onClick={() => setViewingOrder(order)}
+                      onClick={() => { hapticClick(); setViewingOrder(order); }}
                       className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 text-emerald-300 text-xs font-bold shadow-md transition-all flex items-center gap-1.5"
                     >
                       <Eye className="w-3.5 h-3.5 text-emerald-400" /> Consulter l&apos;accord
                     </button>
                   ) : (
                     <button
-                      onClick={() => setSigningOrder(order)}
+                      onClick={() => { hapticClick(); setSigningOrder(order); }}
                       className="px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-xs font-bold shadow-md shadow-emerald-500/20 hover:opacity-95 active:scale-[0.98] transition-all flex items-center gap-1.5"
                     >
                       <PenTool className="w-3.5 h-3.5" /> Faire signer

@@ -1,6 +1,7 @@
 ﻿"use client";
 
-import React from "react";
+import React, { useEffect } from "react";
+import { hapticWarning } from "@/lib/haptics";
 import { TrendingUp, AlertTriangle, ShieldCheck, Zap } from "lucide-react";
 
 interface InTheBlackBannerProps {
@@ -27,6 +28,12 @@ export default function InTheBlackBanner({
 
   const isInTheBlack = marginPercent >= targetMarginPercent;
   const isDanger = marginPercent < 20;
+
+  useEffect(() => {
+    if (isDanger) {
+      hapticWarning();
+    }
+  }, [isDanger]);
 
   return (
     <div

@@ -1,4 +1,5 @@
 ﻿"use client";
+import { hapticClick, hapticHeavy } from '@/lib/haptics';
 
 import { useState, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -50,6 +51,7 @@ function CaptureContent() {
 
   // Capture Photo
   const handlePhotoCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
+    hapticClick();
     const selectedFile = e.target.files?.[0];
     if (selectedFile) {
       setFile(selectedFile);
@@ -59,6 +61,7 @@ function CaptureContent() {
 
   // Capture Audio
   const startRecording = async () => {
+    hapticHeavy();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
@@ -85,6 +88,7 @@ function CaptureContent() {
   };
 
   const stopRecording = () => {
+    hapticHeavy();
     mediaRecorderRef.current?.stop();
     setIsRecording(false);
     mediaRecorderRef.current?.stream
@@ -267,7 +271,7 @@ function CaptureContent() {
           <div className="grid grid-cols-3 gap-1.5 w-full p-1.5 bg-zinc-900 border border-zinc-800 rounded-2xl">
             <button
               type="button"
-              onClick={() => setActiveMode("audio")}
+              onClick={() => { hapticClick(); setActiveMode("audio"); }}
               className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeMode === "audio"
                   ? "bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white shadow-md"
@@ -280,7 +284,7 @@ function CaptureContent() {
 
             <button
               type="button"
-              onClick={() => setActiveMode("photo")}
+              onClick={() => { hapticClick(); setActiveMode("photo"); }}
               className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeMode === "photo"
                   ? "bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white shadow-md"
@@ -293,7 +297,7 @@ function CaptureContent() {
 
             <button
               type="button"
-              onClick={() => setActiveMode("text")}
+              onClick={() => { hapticClick(); setActiveMode("text"); }}
               className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 activeMode === "text"
                   ? "bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white shadow-md"
