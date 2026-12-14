@@ -1,9 +1,11 @@
-'use client';
+﻿'use client';
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Sparkles, Loader2, RefreshCw, AlertCircle } from 'lucide-react';
 import { generateProjectAnalysisAction } from '@/app/projects/[id]/actions';
+import { hapticHeavy, hapticSuccess } from '@/lib/haptics';
+import TypewriterAnalysisModal from '@/components/TypewriterAnalysisModal';
 
 interface GenerateAnalysisButtonProps {
   projectId: string;
@@ -26,6 +28,7 @@ export default function GenerateAnalysisButton({
       return;
     }
 
+    hapticHeavy();
     setLoading(true);
     setError(null);
 
@@ -33,13 +36,14 @@ export default function GenerateAnalysisButton({
       const res = await generateProjectAnalysisAction(projectId);
       if (!res.success) {
         setError(res.error || 'Erreur lors de la génération.');
+        setLoading(false);
       } else {
+        hapticSuccess();
         router.refresh();
         router.push(`/projects/${projectId}/report`);
       }
     } catch (err: any) {
       setError(err?.message || 'Erreur inattendue.');
-    } finally {
       setLoading(false);
     }
   };
@@ -68,14 +72,16 @@ export default function GenerateAnalysisButton({
             </div>
             <div className="text-xs text-white/80">
               {loading
-                ? "LLaMA 3 structure les lots et ventile les prix..."
+                ? "Métreur IA en direct : calcul déboursé & marge 30%..."
                 : "Ventilation Main-d'œuvre + Fournitures + Heures"}
             </div>
           </div>
         </div>
-
         <Sparkles className="w-5 h-5 text-fuchsia-200 shrink-0" />
       </button>
+
+      {/* Cockpit Télémétrie Typewriter en Streaming */}
+      <TypewriterAnalysisModal isOpen={loading} />
 
       {error && (
         <div className="p-3 bg-red-950/50 border border-red-500/40 rounded-xl text-xs text-red-300 flex items-center gap-2">
