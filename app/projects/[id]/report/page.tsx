@@ -1,4 +1,4 @@
-﻿import { createClient } from '@/utils/supabase/server';
+import { createClient } from '@/utils/supabase/server';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
@@ -36,6 +36,13 @@ export default async function ProjectReportPage({
     .eq('project_id', id)
     .maybeSingle();
 
+  // Récupération de tous les avenants du chantier
+  const { data: changeOrders } = await supabase
+    .from('project_change_orders')
+    .select('*')
+    .eq('project_id', id)
+    .order('order_number', { ascending: true });
+
   // Support both analysis_json column and direct fields
   const analysisData = analysisRecord?.analysis_json || analysisRecord || {};
 
@@ -61,6 +68,7 @@ export default async function ProjectReportPage({
           project={project}
           analysis={analysisData}
           companySettings={company || undefined}
+          changeOrders={changeOrders || []}
         />
       </div>
     </div>

@@ -3,6 +3,22 @@
 import { createClient } from "@/utils/supabase/server";
 import { revalidatePath } from "next/cache";
 
+export interface ChangeOrder {
+  id: string;
+  order_number: number;
+  title: string;
+  description?: string;
+  total_hours: number;
+  hourly_rate: number;
+  material_cost: number;
+  selling_price: number;
+  margin_pct: number;
+  status: 'draft' | 'signed' | 'rejected';
+  signer_name?: string;
+  signature_data?: string;
+  signed_at?: string;
+}
+
 export interface CreateChangeOrderInput {
   title: string;
   description?: string;

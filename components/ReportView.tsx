@@ -16,11 +16,13 @@ import {
   Plus,
   Trash2,
   Save,
-  Globe
+  Globe,
+  FileSignature
 } from 'lucide-react';
 import { updateProjectAnalysisAction } from '@/app/projects/[id]/actions';
 import { saveProjectDetailToCache, getProjectDetailFromCache } from '@/lib/offlineCache';
 import InTheBlackBanner from '@/components/InTheBlackBanner';
+import type { ChangeOrder } from '@/app/projects/[id]/changeOrderActions';
 
 export interface CompanySettings {
   company_name?: string;
@@ -89,6 +91,7 @@ export interface AnalysisData {
 }
 
 export interface ReportViewProps {
+  changeOrders?: ChangeOrder[];
   project: ProjectMetadata;
   analysis?: AnalysisData | any;
   companySettings?: CompanySettings;
@@ -169,7 +172,8 @@ export default function ReportView({
   analysis: initialAnalysis, 
   companySettings, 
   company,
-  initialDocType 
+  initialDocType,
+  changeOrders = []
 }: ReportViewProps) {
   const activeCompany = companySettings || company;
 
@@ -231,10 +235,32 @@ export default function ReportView({
       });
     }
 
+    // Consolidation des avenants validés et signés
+    const signedOrders = (changeOrders || []).filter(o => o.status === 'signed');
+    let changeOrdersSellingTotal = 0;
+    let changeOrdersLaborCost = 0;
+    let changeOrdersMaterialCost = 0;
+    let changeOrdersHours = 0;
+
+    signedOrders.forEach(co => {
+      const hrs = Number(co.total_hours) || 0;
+      const rate = Number(co.hourly_rate) || 48;
+      const mat = Number(co.material_cost) || 0;
+      const price = Number(co.selling_price) || 0;
+
+      changeOrdersHours += hrs;
+      changeOrdersLaborCost += hrs * rate;
+      changeOrdersMaterialCost += mat;
+      changeOrdersSellingTotal += price;
+    });
+
     const markupAmount = markupRate > 0 ? (subtotalRaw * markupRate) / 100 : 0;
     const subtotalWithMarkup = subtotalRaw + markupAmount;
     const discountAmount = discountRate > 0 ? (subtotalWithMarkup * discountRate) / 100 : 0;
-    const netSubtotal = Math.max(0, subtotalWithMarkup - discountAmount);
+    const netBaseSubtotal = Math.max(0, subtotalWithMarkup - discountAmount);
+
+    // Total net consolidé avec avenants
+    const netSubtotal = netBaseSubtotal + changeOrdersSellingTotal;
     const taxAmount = (netSubtotal * (Number(taxRate) || 0)) / 100;
     const grandTotal = netSubtotal + taxAmount;
     const deposit30 = grandTotal * 0.3;
@@ -244,15 +270,18 @@ export default function ReportView({
       markupAmount,
       subtotalWithMarkup,
       discountAmount,
+      netBaseSubtotal,
+      changeOrdersSellingTotal,
+      signedOrdersCount: signedOrders.length,
       netSubtotal,
       taxAmount,
       grandTotal,
       deposit30,
-      totalLabor,
-      totalMaterials,
-      totalHours,
+      totalLabor: totalLabor + changeOrdersLaborCost,
+      totalMaterials: totalMaterials + changeOrdersMaterialCost,
+      totalHours: totalHours + changeOrdersHours,
     };
-  }, [data.lots, discountRate, markupRate, taxRate]);
+  }, [data.lots, discountRate, markupRate, taxRate, changeOrders]);
 
   const applyMarketPreset = (preset: typeof MARKET_PRESETS[0]) => {
     setCurrency(preset.currency);
@@ -869,6 +898,82 @@ export default function ReportView({
                         })}
                       </React.Fragment>
                     ))}
+                    {/* 💎 Ligne Avenants Signés validés */}
+
+                    {changeOrders && changeOrders.filter(o => o.status === 'signed').length > 0 && (
+
+                      <React.Fragment>
+
+                        <tr className="bg-emerald-950/10 border-t-2 border-emerald-500 font-bold text-emerald-950">
+
+                          <td colSpan={isEditMode ? 6 : 5} className="py-2.5 px-3">
+
+                            <div className="flex items-center justify-between">
+
+                              <div className="flex items-center gap-2 text-emerald-800 text-xs font-black uppercase tracking-wider">
+
+                                <FileSignature className="w-4 h-4 text-emerald-600" />
+
+                                <span>Avenants Signés & Travaux Supplémentaires ({changeOrders.filter(o => o.status === 'signed').length})</span>
+
+                              </div>
+
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full uppercase tracking-wider">
+
+                                Certifié Signé
+
+                              </span>
+
+                            </div>
+
+                          </td>
+
+                        </tr>
+
+                        {changeOrders.filter(o => o.status === 'signed').map((co) => (
+
+                          <tr key={co.id} className="hover:bg-emerald-50/50 bg-emerald-50/20 text-zinc-700 transition-colors">
+
+                            <td className="py-2.5 px-3">
+
+                              <div className="font-bold text-zinc-950 flex items-center gap-1.5">
+
+                                <span>Avenant N°{co.order_number} : {co.title}</span>
+
+                              </div>
+
+                              {co.description && (
+
+                                <p className="text-[11px] text-zinc-500 mt-0.5">{co.description}</p>
+
+                              )}
+
+                              <p className="text-[10px] text-emerald-700 mt-0.5 font-medium flex items-center gap-1">
+
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Signé par {co.signer_name || 'Client Direct'} {co.signed_at ? 'le ' + new Date(co.signed_at).toLocaleDateString() : ''}
+
+                              </p>
+
+                            </td>
+
+                            <td className="py-2.5 px-2 text-center text-zinc-500 font-mono">1</td>
+
+                            <td className="py-2.5 px-2 text-center text-zinc-400 font-mono">LS</td>
+
+                            <td className="py-2.5 px-3 text-right font-mono text-zinc-600">{formatMoney(co.selling_price, currency)}</td>
+
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">{formatMoney(co.selling_price, currency)}</td>
+
+                            {isEditMode && <td className="py-2.5 px-1"></td>}
+
+                          </tr>
+
+                        ))}
+
+                      </React.Fragment>
+
+                    )}
+
                   </tbody>
                 </table>
               </div>
@@ -904,6 +1009,14 @@ export default function ReportView({
                     </div>
                   )}
 
+                  {totals.changeOrdersSellingTotal > 0 && (
+                    <div className="flex justify-between py-1.5 px-2 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 font-bold">
+                      <span className="flex items-center gap-1.5">
+                        <FileSignature className="w-3.5 h-3.5 text-emerald-600" /> Avenants Signés ({totals.signedOrdersCount})
+                      </span>
+                      <span>+{formatMoney(totals.changeOrdersSellingTotal, currency)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between py-1 border-t border-zinc-100 font-bold text-zinc-900">
                     <span>Net Subtotal</span>
                     <span>{formatMoney(totals.netSubtotal, currency)}</span>
